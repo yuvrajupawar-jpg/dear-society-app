@@ -4,12 +4,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 type ParsedRow = {
-  wing?: string;
+  wing: string;
   flatNo: string;
-  surname?: string;
-  firstName?: string;
-  middleName?: string;
-  mobile?: string;
+  owner: string;         // Name1 (1st owner) — full name (Marathi/English)
+  coOwners: string[];    // Name2..Name4 (joint owners)
+  byelaws: boolean;      // "Byelaws Sign Y/N"
+  mobile?: string;       // merged from the intake form
   email?: string;
 };
 
@@ -21,69 +21,71 @@ export class RosterService {
   ) {}
 
   /**
-   * Parse the fixed-format Society Roster (xlsx/csv). Tolerant of the template's
-   * title/instruction rows: it locates the header row (contains "Flat"), maps
-   * columns by name, and skips the REQUIRED/label sub-row and blank rows.
+   * Parse the office member list: a workbook with ONE SHEET PER WING
+   * (columns: Building No., Flat No., Name1..Name4, Byelaws Sign Y/N) plus an
+   * optional "Form Responses" intake sheet (Mobile, Email, Wing, Flat) whose
+   * contacts are merged onto the matching flats. Names may be Marathi or English.
    */
-  private parse(buffer: Buffer): { rows: ParsedRow[]; skipped: number } {
+  private parse(buffer: Buffer): { rows: ParsedRow[] } {
     const wb = XLSX.read(buffer, { type: 'buffer' });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    if (!ws) throw new BadRequestException('No sheet found in the file');
-    const grid: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false });
+    const S = (v: any) => String(v ?? '').trim();
+    const flatNorm = (v: any) => S(v).replace(/\.0$/, '');
+    const wingNorm = (v: any) => S(v).toUpperCase().replace(/\s+/g, '').replace(/WING$/, '');
+    const digits = (v: any) => S(v).replace(/\D/g, '');
+    const first10 = (v: any) => { const m = digits(v).match(/\d{10}/); return m ? m[0] : undefined; };
 
-    // The header row has BOTH a Flat and a Surname/Owner column — this avoids
-    // matching the instruction text ("one row per flat") that also contains "flat".
-    let h = grid.findIndex(
-      (r: any) => r.some((c: any) => /flat/i.test(String(c))) &&
-             r.some((c: any) => /surname|owner/i.test(String(c))),
-    );
-    if (h < 0) h = grid.findIndex((r: any) => r.some((c: any) => /flat\s*no/i.test(String(c))));
-    if (h < 0) throw new BadRequestException('Could not find the header row (expected "Flat No." + "Owner Surname" columns)');
-
-    const header = grid[h].map((c) => String(c).toLowerCase());
-    const col = (re: RegExp) => header.findIndex((c) => re.test(c));
-    const idx = {
-      wing: col(/wing|building/),
-      flat: col(/flat/),
-      surname: col(/surname/),
-      first: col(/first/),
-      middle: col(/middle/),
-      mobile: col(/mobile/),
-      email: col(/email/),
+    // Contacts keyed by wing|flat, harvested from the intake "Form Responses" sheet.
+    const contacts = new Map<string, { mobile?: string; email?: string }>();
+    const parseForm = (grid: any[][]) => {
+      const head = (grid[0] || []).map((c: any) => S(c).toLowerCase());
+      const ci = (re: RegExp) => head.findIndex((c: string) => re.test(c));
+      const cMob = ci(/mobile/), cEmail = ci(/email/), cWing = ci(/wing|building/), cFlat = ci(/flat/);
+      if (cWing < 0 || cFlat < 0) return;
+      for (let r = 1; r < grid.length; r++) {
+        const row = grid[r]; const w = wingNorm(row[cWing]), f = flatNorm(row[cFlat]);
+        if (!w || !f) continue;
+        const key = `${w}|${f}`;
+        if (!contacts.has(key)) contacts.set(key, { mobile: first10(row[cMob]), email: S(row[cEmail]) || undefined });
+      }
+    };
+    const findHeader = (rows: any[][]) => {
+      for (let i = 0; i < Math.min(rows.length, 6); i++) {
+        const j = (rows[i] || []).map((c: any) => S(c).toLowerCase());
+        if (j.some((c: string) => c.includes('flat')) && j.some((c: string) => c === 'name1' || c.includes('name'))) {
+          return { idx: i, cols: j };
+        }
+      }
+      return null;
     };
 
     const rows: ParsedRow[] = [];
-    let skipped = 0;
-    for (let r = h + 1; r < grid.length; r++) {
-      const row = grid[r];
-      const flat = row[idx.flat];
-      const flatStr = String(flat ?? '').trim();
-      if (!flatStr) continue;
-      if (/required|optional|auto|office/i.test(flatStr)) continue; // label sub-row
-      const surname = this.s(row[idx.surname]);
-      const firstName = this.s(row[idx.first]);
-      // Skip the template's built-in sample row.
-      if (surname === 'Patil' && firstName === 'Ramesh' && flatStr === '101') continue;
-      rows.push({
-        wing: this.s(row[idx.wing]),
-        flatNo: flatStr,
-        surname,
-        firstName,
-        middleName: this.s(row[idx.middle]),
-        mobile: this.s(row[idx.mobile])?.replace(/\D/g, ''),
-        email: this.s(row[idx.email]),
-      });
+    for (const name of wb.SheetNames) {
+      const grid: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+      if (/form\s*response/i.test(name)) { parseForm(grid); continue; }
+      const h = findHeader(grid); if (!h) continue;
+      const col = (k: string) => h.cols.findIndex((c: string) => c.includes(k));
+      const ciFlat = col('flat'), ciBy = col('byelaw');
+      const named = ['name1', 'name2', 'name3', 'name4'].map((n) => h.cols.indexOf(n)).filter((x) => x >= 0);
+      const nameCols = named.length ? named : h.cols.map((c, i) => (c.includes('name') ? i : -1)).filter((x) => x >= 0);
+      const sheetWing = wingNorm(name);
+      for (let r = h.idx + 1; r < grid.length; r++) {
+        const row = grid[r]; const flat = flatNorm(row[ciFlat]); if (!flat) continue;
+        const names = nameCols.map((c) => S(row[c])).filter(Boolean); if (!names.length) continue;
+        rows.push({
+          wing: sheetWing || '', flatNo: flat, owner: names[0], coOwners: names.slice(1),
+          byelaws: ciBy >= 0 && /^y/i.test(S(row[ciBy])),
+        });
+      }
     }
-    return { rows, skipped };
-  }
-
-  private s(v: any): string | undefined {
-    const t = String(v ?? '').trim();
-    return t.length ? t : undefined;
-  }
-
-  private fullName(r: ParsedRow): string {
-    return [r.firstName, r.middleName, r.surname].filter(Boolean).join(' ').trim() || r.flatNo;
+    // Merge intake contacts onto the flats.
+    for (const u of rows) {
+      const c = contacts.get(`${u.wing}|${u.flatNo}`);
+      if (c) { u.mobile = c.mobile; u.email = c.email; }
+    }
+    if (rows.length === 0) {
+      throw new BadRequestException('No member rows found. Expected per-wing sheets with Flat No. + Name columns.');
+    }
+    return { rows };
   }
 
   /** Import a roster file: create/refresh Unit + owner Person + owner AppUser per row. */
@@ -96,25 +98,27 @@ export class RosterService {
     const errors: { row: number; reason: string }[] = [];
     let flats = 0;
     let logins = 0;
+    let joint = 0;
+    let byelaws = 0;
 
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       try {
-        const name = this.fullName(r);
+        const co = r.coOwners.length ? r.coOwners.join(' / ') : null;
         await this.prisma.unit.upsert({
-          where: { societyId_wing_flatNo: { societyId, wing: r.wing ?? '', flatNo: r.flatNo } },
-          create: { societyId, wing: r.wing ?? '', flatNo: r.flatNo, ownerName: name, ownerMobile: r.mobile },
-          update: { ownerName: name, ownerMobile: r.mobile },
+          where: { societyId_wing_flatNo: { societyId, wing: r.wing, flatNo: r.flatNo } },
+          create: { societyId, wing: r.wing, flatNo: r.flatNo, ownerName: r.owner, coOwners: co, ownerMobile: r.mobile, byelawsSigned: r.byelaws },
+          update: { ownerName: r.owner, coOwners: co, ownerMobile: r.mobile, byelawsSigned: r.byelaws },
         });
         flats++;
+        if (co) joint++;
+        if (r.byelaws) byelaws++;
 
         const person = await this.prisma.person.create({
-          data: {
-            surname: r.surname, firstName: r.firstName, middleName: r.middleName,
-            name, mobile: r.mobile, email: r.email,
-          },
+          data: { name: r.owner, mobile: r.mobile, email: r.email },
         });
 
+        // A member login is created only where the intake form gave a valid mobile.
         if (r.mobile && /^[0-9]{10}$/.test(r.mobile)) {
           await this.prisma.appUser.upsert({
             where: { phone: r.mobile },
@@ -122,9 +126,6 @@ export class RosterService {
             update: { personId: person.id, email: r.email, societyId },
           });
           logins++;
-          await this.notify.sendInvite({ phone: r.mobile, email: r.email }, society.name);
-        } else {
-          errors.push({ row: i + 1, reason: 'Missing/invalid mobile — no login created' });
         }
       } catch (e: any) {
         errors.push({ row: i + 1, reason: e?.message ?? 'row failed' });
@@ -139,8 +140,7 @@ export class RosterService {
       },
     });
 
-    return { importId: record.id, totalRows: rows.length, flats, created: logins, errors };
-    // TODO (P1): send invite (email/WhatsApp/SMS) to each new AppUser here.
+    return { importId: record.id, totalRows: rows.length, flats, created: logins, jointOwners: joint, byelawsSigned: byelaws, errors: errors.slice(0, 50) };
   }
 
   imports(societyId: string) {
@@ -171,6 +171,8 @@ export class RosterService {
         wing: u.wing,
         flatNo: u.flatNo,
         owner: m?.person?.name ?? u.ownerName,
+        coOwners: u.coOwners ?? null,
+        byelawsSigned: u.byelawsSigned ?? false,
         mobile: u.ownerMobile,
         status: cur ? 'MEMBER' : draft ? 'PENDING' : 'NON_MEMBER',
         isMember: !!cur,

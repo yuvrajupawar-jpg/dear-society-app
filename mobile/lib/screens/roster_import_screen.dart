@@ -50,8 +50,9 @@ class _RosterImportScreenState extends State<RosterImportScreen> {
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Upload the society roster in the prescribed format (xlsx/csv): '
-              'Building/Wing, Flat No., Owner Surname / First / Middle, Mobile, Email.',
+          const Text('Upload your office member list (xlsx): one sheet per wing with '
+              'Building No., Flat No., Name1–Name4, Byelaws Sign. If it has a "Form Responses" '
+              'sheet, mobile & email are matched to each flat automatically.',
               style: TextStyle(color: Brand.muted)),
           const SizedBox(height: 16),
           InkWell(
@@ -88,8 +89,10 @@ class _RosterImportScreenState extends State<RosterImportScreen> {
             Text('Roster imported', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
           ]),
           const SizedBox(height: 8),
-          Text('Rows read: ${r['totalRows']}'),
-          Text('Logins created/updated: ${r['created']}'),
+          Text('Flats imported: ${r['flats'] ?? r['totalRows']}'),
+          Text('Member logins created: ${r['created']}'),
+          Text('Joint-owner flats: ${r['jointOwners'] ?? 0}'),
+          Text('Bye-laws signed: ${r['byelawsSigned'] ?? 0}'),
           Text('Warnings: ${errors.length}',
               style: TextStyle(color: errors.isEmpty ? Brand.green : Brand.amberDark)),
           if (errors.isNotEmpty) ...[

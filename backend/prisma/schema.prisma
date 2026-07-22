@@ -132,8 +132,10 @@ model Unit {
   wing        String?
   flatNo      String
   area        Float?
-  ownerName   String? // roster snapshot (current owner) — before membership exists
+  ownerName   String? // roster snapshot (1st owner / current) — before membership exists
   ownerMobile String?
+  coOwners    String? // joint owners (Name2..Name4), " / " separated
+  byelawsSigned Boolean @default(false) // "Byelaws Sign Y/N" from the office member list
   registrationSignatory String? // original signatory (from legal-team upload) — for identity match
   declaredReason String? // owner-declared acquisition: ORIGINAL|TRANSFER|GIFT|RELEASE|DEATH|ASSOCIATE
   memberships Membership[]
