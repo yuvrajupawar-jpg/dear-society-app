@@ -54,6 +54,20 @@ export class NotificationsService {
     this.log.log(`Approved → ${to.phone} (${memberNo})`);
   }
 
+  /** Password-reset email for team/staff accounts. Emails a reset link. */
+  async sendPasswordReset(to: { email?: string | null }, link: string, name?: string) {
+    const text =
+      `Hi ${name || 'there'},\n\n` +
+      `We received a request to reset your Dear Society team password.\n` +
+      `Open this link to set a new password (valid for 1 hour):\n\n${link}\n\n` +
+      `If you didn't request this, you can ignore this email.\n\n— Dear Society`;
+    try {
+      if (this.email === 'smtp' && to.email) return await this.smtp(to.email, 'Reset your Dear Society password', text);
+    } catch (e: any) { this.log.warn(`sendPasswordReset failed: ${e?.message}`); }
+    // No email gateway configured yet: log the link so it is testable in the pilot.
+    this.log.log(`Password reset → ${to.email ?? '(no email)'} · link: ${link}`);
+  }
+
   // ---------- providers ----------
   private async whatsapp(phone: string, text: string) {
     const id = process.env.WHATSAPP_PHONE_ID, token = process.env.WHATSAPP_TOKEN;

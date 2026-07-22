@@ -19,3 +19,28 @@ export class VerifyOtpDto {
   @Length(6, 6)
   code!: string;
 }
+
+// ---- Team / staff (User ID + Password) ----
+export class LoginPasswordDto {
+  @IsString() @Length(3, 40) username!: string;
+  @IsString() @Length(6, 100) password!: string;
+}
+
+export class ForgotPasswordDto {
+  @IsOptional() @IsString() username?: string;
+  @IsOptional() @IsString() email?: string;
+}
+
+export class ResetPasswordDto {
+  @IsString() token!: string;
+  @IsString() @Length(8, 100) password!: string;
+}
+
+export class CreateTeamUserDto {
+  @IsString() @Length(3, 40) username!: string;
+  @IsString() @Length(8, 100) password!: string;
+  @IsString() name!: string;
+  @IsOptional() @IsString() email?: string;
+  @IsOptional() @IsIn(['COMMITTEE', 'LEGAL', 'ADMIN']) role?: string;
+  @IsOptional() @IsString() phone?: string;
+}

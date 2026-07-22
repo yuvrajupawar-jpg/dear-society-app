@@ -67,6 +67,31 @@ class ApiClient {
     return data['role'] as String;
   }
 
+  // ---- Team / staff login (User ID + Password) ----
+  /// Logs a team member in with username + password; stores the token, returns the role.
+  Future<String> loginPassword(String username, String password) async {
+    final r = await http.post(Uri.parse('$baseUrl/auth/login-password'),
+        headers: _headers, body: jsonEncode({'username': username, 'password': password}));
+    final data = _json(r);
+    await _saveToken(data['token'] as String);
+    return data['role'] as String;
+  }
+
+  /// Requests a password-reset email. Returns the server's generic message.
+  Future<String> forgotPassword(String identifier) async {
+    final r = await http.post(Uri.parse('$baseUrl/auth/forgot-password'),
+        headers: _headers, body: jsonEncode({'username': identifier, 'email': identifier}));
+    final data = _json(r);
+    return (data['message'] ?? 'If that account exists, a reset link has been emailed.').toString();
+  }
+
+  /// Sets a new password using the token from the reset email.
+  Future<void> resetPassword(String token, String password) async {
+    final r = await http.post(Uri.parse('$baseUrl/auth/reset-password'),
+        headers: _headers, body: jsonEncode({'token': token, 'password': password}));
+    _json(r);
+  }
+
   Future<Map<String, dynamic>> statusSummary(String societyId) async {
     await _loadToken();
     final r = await http.get(

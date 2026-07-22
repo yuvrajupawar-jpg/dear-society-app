@@ -82,4 +82,83 @@ export class AuthService {
     const token = await this.jwt.signAsync({ sub: user.id, role: user.role, personId: user.personId });
     return { token, role: user.role };
   }
+
+  // ==================== Team / staff auth (User ID + Password) ====================
+  // Only COMMITTEE / LEGAL / ADMIN use this. Members (OWNER) use phone + OTP.
+  private static STAFF_ROLES = ['COMMITTEE', 'LEGAL', 'ADMIN'];
+
+  /** Team login with username + password. */
+  async loginPassword(dto: { username: string; password: string }) {
+    const username = (dto.username || '').toLowerCase().trim();
+    const user = await this.prisma.appUser.findUnique({ where: { username } });
+    if (!user || !user.passwordHash) throw new UnauthorizedException('Invalid username or password');
+    if (user.status === 'DISABLED') throw new UnauthorizedException('This account is disabled');
+    const ok = await bcrypt.compare(dto.password, user.passwordHash);
+    if (!ok) throw new UnauthorizedException('Invalid username or password');
+    if (!AuthService.STAFF_ROLES.includes(user.role)) {
+      throw new UnauthorizedException('Password login is for team accounts. Members log in with mobile + OTP.');
+    }
+    await this.prisma.appUser.update({
+      where: { id: user.id }, data: { status: 'ACTIVE', lastLogin: new Date() },
+    });
+    const token = await this.jwt.signAsync({ sub: user.id, role: user.role, personId: user.personId });
+    return { token, role: user.role, name: username };
+  }
+
+  /** Create a team/staff account (admin only). */
+  async createTeamUser(dto: { username: string; password: string; name: string; email?: string; role?: string; phone?: string }) {
+    const username = (dto.username || '').toLowerCase().trim();
+    if (username.length < 3) throw new BadRequestException('Username must be at least 3 characters');
+    if ((dto.password || '').length < 8) throw new BadRequestException('Password must be at least 8 characters');
+    const clash = await this.prisma.appUser.findUnique({ where: { username } });
+    if (clash) throw new BadRequestException('That username is already taken');
+    const role = (AuthService.STAFF_ROLES.includes(dto.role || '') ? dto.role : 'COMMITTEE') as any;
+    const person = await this.prisma.person.create({ data: { name: dto.name, email: dto.email, mobile: dto.phone } });
+    const phone = (dto.phone || '').replace(/\D/g, '') || `team-${person.id}`;
+    const user = await this.prisma.appUser.create({
+      data: {
+        username, passwordHash: await bcrypt.hash(dto.password, 10),
+        role, email: dto.email, phone, personId: person.id, status: 'ACTIVE',
+      },
+    });
+    return { id: user.id, username, role, name: dto.name };
+  }
+
+  /** Forgot password: email a reset link. Always returns a generic message. */
+  async forgotPassword(dto: { username?: string; email?: string }) {
+    const idf = (dto.username || dto.email || '').toLowerCase().trim();
+    if (idf) {
+      const user = await this.prisma.appUser.findFirst({
+        where: { OR: [{ username: idf }, { email: idf }], NOT: { passwordHash: null } },
+        include: { person: true },
+      });
+      if (user) {
+        const raw = require('crypto').randomBytes(24).toString('hex');
+        await this.prisma.passwordReset.create({
+          data: { userId: user.id, tokenHash: await bcrypt.hash(raw, 8), expiresAt: new Date(Date.now() + 3600_000) },
+        });
+        const base = process.env.APP_BASE_URL || 'https://app.dearsociety.in';
+        const link = `${base}/reset?token=${raw}`;
+        await this.notify.sendPasswordReset({ email: user.email || user.person?.email }, link, user.person?.name ?? undefined);
+      }
+    }
+    return { sent: true, message: 'If that account exists, a password-reset link has been emailed.' };
+  }
+
+  /** Reset password using the token from the email link. */
+  async resetPassword(dto: { token: string; password: string }) {
+    if (!dto.password || dto.password.length < 8) throw new BadRequestException('Password must be at least 8 characters');
+    const candidates = await this.prisma.passwordReset.findMany({
+      where: { usedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' }, take: 100,
+    });
+    let match: (typeof candidates)[number] | null = null;
+    for (const c of candidates) {
+      if (await bcrypt.compare(dto.token, c.tokenHash)) { match = c; break; }
+    }
+    if (!match) throw new BadRequestException('This reset link is invalid or has expired. Request a new one.');
+    await this.prisma.appUser.update({ where: { id: match.userId }, data: { passwordHash: await bcrypt.hash(dto.password, 10) } });
+    await this.prisma.passwordReset.update({ where: { id: match.id }, data: { usedAt: new Date() } });
+    return { reset: true };
+  }
 }

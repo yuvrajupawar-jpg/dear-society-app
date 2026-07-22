@@ -1,8 +1,14 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { SilentAuthService } from './silent-auth.service';
-import { RequestOtpDto, VerifyOtpDto } from './dto';
+import { JwtAuthGuard } from './jwt.guard';
+import { RolesGuard } from './roles.guard';
+import { Roles } from './roles.decorator';
+import {
+  RequestOtpDto, VerifyOtpDto,
+  LoginPasswordDto, ForgotPasswordDto, ResetPasswordDto, CreateTeamUserDto,
+} from './dto';
 
 @Controller('auth')
 export class AuthController {
@@ -10,6 +16,33 @@ export class AuthController {
     private auth: AuthService,
     private silent: SilentAuthService,
   ) {}
+
+  // ---- Team / staff: User ID + Password (COMMITTEE / LEGAL / ADMIN) ----
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('login-password')
+  loginPassword(@Body() dto: LoginPasswordDto) {
+    return this.auth.loginPassword(dto);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Post('forgot-password')
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.auth.forgotPassword(dto);
+  }
+
+  @Throttle({ default: { limit: 8, ttl: 60000 } })
+  @Post('reset-password')
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.auth.resetPassword(dto);
+  }
+
+  // Admin creates team accounts.
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Post('team/create')
+  createTeamUser(@Body() dto: CreateTeamUserDto) {
+    return this.auth.createTeamUser(dto);
+  }
 
   // ---- silent (OTP-less) verification: FIRST choice ----
   @Post('silent/start')

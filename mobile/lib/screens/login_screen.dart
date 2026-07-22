@@ -5,16 +5,10 @@ import '../theme/app_theme.dart';
 import 'owner_home.dart';
 import 'committee_home.dart';
 
-/// Silent (OTP-less) login is OFF by default — the paid providers (Truecaller /
-/// carrier SNA) are not used. The original one-tap OTP system is the default.
-/// Flip on ONLY with a freely-available provider:  --dart-define=SILENT_LOGIN=true
+/// Silent (OTP-less) login is OFF by default. The original one-tap OTP is the
+/// default for MEMBERS. TEAM/committee use User ID + Password.
 const bool kSilentLoginEnabled = bool.fromEnvironment('SILENT_LOGIN', defaultValue: false);
 
-/// One-tap login:
-///  1) Phone Number Hint shows the SIM number(s) → user taps → we prefill it
-///     (Android; iOS has no such API, so the user types once).
-///  2) OTP is sent, then the SMS Retriever auto-reads the code and we verify —
-///     no typing. Manual entry remains as a fallback everywhere.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
   @override
@@ -23,14 +17,25 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
   final _api = ApiClient();
+
+  // 'member' = flat owners (phone + OTP) · 'team' = committee/legal/admin (ID + password)
+  String _mode = 'member';
+
+  // Member (OTP) state
   final _phone = TextEditingController();
   final _code = TextEditingController();
   bool _otpSent = false;
-  bool _busy = false;
   bool _detecting = false;
   bool _silentTrying = false;
-  String? _error;
   String? _devHint;
+
+  // Team (password) state
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  bool _showPassword = false;
+
+  bool _busy = false;
+  String? _error;
 
   @override
   void initState() {
@@ -38,16 +43,11 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
     WidgetsBinding.instance.addPostFrameCallback((_) => _init());
   }
 
-  /// Default: original one-tap OTP (prefill SIM number, auto-read OTP).
-  /// Silent verification is attempted first ONLY if enabled with a free provider.
   Future<void> _init() async {
-    await _tryPhoneHint();                 // prefill the SIM number for OTP
-    if (kSilentLoginEnabled) {
-      await _attemptSilent();              // opt-in, free providers only
-    }
+    await _tryPhoneHint();
+    if (kSilentLoginEnabled) await _attemptSilent();
   }
 
-  /// Attempt silent, OTP-less verification. Returns true if it logged in.
   Future<bool> _attemptSilent() async {
     setState(() => _silentTrying = true);
     try {
@@ -56,11 +56,9 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
         final mode = s['mode'];
         String? role;
         if (mode == 'truecaller') {
-          // TODO: invoke the Truecaller SDK to get an access token, then:
-          // role = await _api.silentComplete({'mode': 'truecaller', 'token': tcToken});
+          // TODO: Truecaller SDK token -> _api.silentComplete(...)
         } else if (mode == 'sna') {
-          // TODO: open s['authUrl'] OVER MOBILE DATA (provider SDK / cellular bind), then:
-          // role = await _api.silentComplete({'mode': 'sna', 'sessionId': s['sessionId']});
+          // TODO: open s['authUrl'] over mobile data -> _api.silentComplete(...)
         }
         if (role != null && mounted) { _goHome(role); return true; }
       }
@@ -70,29 +68,26 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
   }
 
   void _goHome(String role) {
-    final home = (role == 'COMMITTEE' || role == 'ADMIN') ? const CommitteeHome() : const OwnerHome();
+    final home = (role == 'COMMITTEE' || role == 'ADMIN' || role == 'LEGAL')
+        ? const CommitteeHome()
+        : const OwnerHome();
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => home));
   }
 
-  /// Ask the OS for the SIM number(s). One tap fills the field — no permission,
-  /// no typing. Silent no-op on iOS / when unavailable.
   Future<void> _tryPhoneHint() async {
     setState(() => _detecting = true);
     try {
-      final hint = await SmsAutoFill().hint; // shows the device's phone-number picker
-      if (hint != null && mounted) {
-        _phone.text = _normalize(hint);
-      }
-    } catch (_) {/* not supported here — fall back to manual */}
+      final hint = await SmsAutoFill().hint;
+      if (hint != null && mounted) _phone.text = _normalize(hint);
+    } catch (_) {/* not supported here */}
     if (mounted) setState(() => _detecting = false);
   }
 
-  /// Called by the CodeAutoFill mixin when the OTP SMS is auto-read.
   @override
   void codeUpdated() {
     if (code != null && code!.isNotEmpty) {
       _code.text = code!;
-      if (code!.length == 6 && !_busy) _verify(); // auto-login
+      if (code!.length == 6 && !_busy) _verify();
     }
   }
 
@@ -100,7 +95,7 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
     setState(() { _busy = true; _error = null; });
     try {
       final res = await _api.requestOtp(_phone.text.trim());
-      await SmsAutoFill().listenForCode(); // start auto-reading the OTP SMS
+      try { await SmsAutoFill().listenForCode(); } catch (_) {/* web/iOS */}
       setState(() {
         _otpSent = true;
         _devHint = res['devCode'] != null ? 'Dev OTP: ${res['devCode']}' : null;
@@ -125,17 +120,57 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
     }
   }
 
+  // ---- Team login ----
+  Future<void> _teamLogin() async {
+    setState(() { _busy = true; _error = null; });
+    try {
+      final role = await _api.loginPassword(_username.text.trim(), _password.text);
+      if (!mounted) return;
+      _goHome(role);
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _forgotPassword() async {
+    final ctrl = TextEditingController(text: _username.text.trim());
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('Forgot password'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Enter your team User ID or email. We’ll send a reset link to your registered email.',
+              style: TextStyle(fontSize: 13, color: Brand.muted)),
+          const SizedBox(height: 12),
+          TextField(controller: ctrl, decoration: const InputDecoration(labelText: 'User ID or email')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(dctx, true), child: const Text('Send link')),
+        ],
+      ),
+    );
+    if (go != true || ctrl.text.trim().isEmpty) return;
+    try {
+      final msg = await _api.forgotPassword(ctrl.text.trim());
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
   String _normalize(String p) {
     var d = p.replaceAll(RegExp(r'[^0-9]'), '');
-    if (d.length > 10) d = d.substring(d.length - 10); // keep last 10 digits
+    if (d.length > 10) d = d.substring(d.length - 10);
     return d;
   }
 
   @override
   void dispose() {
-    cancel(); // stop SMS listener
-    _phone.dispose();
-    _code.dispose();
+    cancel();
+    _phone.dispose(); _code.dispose(); _username.dispose(); _password.dispose();
     super.dispose();
   }
 
@@ -143,83 +178,169 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 64, height: 64,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: const Color(0xFFCBD0D8), width: 2),
-                    borderRadius: BorderRadius.circular(14),
-                    color: const Color(0xFFF7F8FA),
-                  ),
-                  child: const Center(child: Text('LOGO',
-                      style: TextStyle(color: Brand.muted, fontWeight: FontWeight.w800, fontSize: 10))),
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Center(child: Text('Dear Society', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-              const Center(child: Text('Membership & Records', style: TextStyle(color: Brand.muted))),
-              const SizedBox(height: 26),
-              if (_silentTrying)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                    SizedBox(width: 8),
-                    Text('Verifying your number…', style: TextStyle(color: Brand.muted, fontSize: 12)),
-                  ]),
-                ),
-              if (!_otpSent) ...[
-                Row(children: [
-                  const Text('Your registered mobile', style: TextStyle(fontWeight: FontWeight.w700)),
-                  const Spacer(),
-                  if (_detecting) const Text('detecting…', style: TextStyle(fontSize: 11, color: Brand.muted)),
-                ]),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(
-                    hintText: '10-digit mobile',
-                    suffixIcon: IconButton(
-                      tooltip: 'Detect SIM number',
-                      icon: const Icon(Icons.sim_card_outlined),
-                      onPressed: _tryPhoneHint,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 12),
+                  Center(
+                    child: Container(
+                      width: 64, height: 64,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: const Color(0xFFCBD0D8), width: 2),
+                        borderRadius: BorderRadius.circular(14),
+                        color: const Color(0xFFF7F8FA),
+                      ),
+                      child: const Center(child: Text('LOGO',
+                          style: TextStyle(color: Brand.muted, fontWeight: FontWeight.w800, fontSize: 10))),
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton(onPressed: _busy ? null : _requestOtp, child: Text(_busy ? '...' : 'Send OTP')),
-              ] else ...[
-                const Text('OTP (auto-read on this device)', style: TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _code,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  decoration: const InputDecoration(hintText: '6-digit code'),
-                ),
-                if (_devHint != null) Text(_devHint!, style: const TextStyle(color: Brand.green, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                ElevatedButton(onPressed: _busy ? null : _verify, child: Text(_busy ? '...' : 'Verify & Continue')),
-                TextButton(onPressed: _busy ? null : _requestOtp, child: const Text('Resend OTP')),
-              ],
-              if (_error != null) Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                  const SizedBox(height: 12),
+                  const Center(child: Text('Dear Society', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+                  const Center(child: Text('Membership & Records', style: TextStyle(color: Brand.muted))),
+                  const SizedBox(height: 20),
+                  // Mode toggle
+                  _modeToggle(),
+                  const SizedBox(height: 18),
+                  if (_mode == 'member') ..._memberForm() else ..._teamForm(),
+                  if (_error != null) Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                  ),
+                ],
               ),
-              const SizedBox(height: 18),
-              const Center(child: Text('Your login is created from the society roster.\nTap your number, and the OTP fills itself.',
-                  textAlign: TextAlign.center, style: TextStyle(color: Brand.muted, fontSize: 12))),
-            ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  Widget _modeToggle() => Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFFEDEFF3),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.all(4),
+        child: Row(children: [
+          _tab('Member', 'member'),
+          _tab('Team', 'team'),
+        ]),
+      );
+
+  Widget _tab(String label, String value) {
+    final sel = _mode == value;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() { _mode = value; _error = null; }),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: sel ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            boxShadow: sel ? [const BoxShadow(color: Color(0x14000000), blurRadius: 4, offset: Offset(0, 1))] : null,
+          ),
+          child: Text(label,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.w800, color: sel ? Brand.ink : Brand.muted)),
+        ),
+      ),
+    );
+  }
+
+  // ---- Member (phone + OTP) ----
+  List<Widget> _memberForm() {
+    return [
+      if (_silentTrying)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 12),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            SizedBox(width: 8),
+            Text('Verifying your number…', style: TextStyle(color: Brand.muted, fontSize: 12)),
+          ]),
+        ),
+      if (!_otpSent) ...[
+        Row(children: [
+          const Text('Your registered mobile', style: TextStyle(fontWeight: FontWeight.w700)),
+          const Spacer(),
+          if (_detecting) const Text('detecting…', style: TextStyle(fontSize: 11, color: Brand.muted)),
+        ]),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _phone,
+          keyboardType: TextInputType.phone,
+          decoration: InputDecoration(
+            hintText: '10-digit mobile',
+            suffixIcon: IconButton(
+              tooltip: 'Detect SIM number',
+              icon: const Icon(Icons.sim_card_outlined),
+              onPressed: _tryPhoneHint,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        ElevatedButton(onPressed: _busy ? null : _requestOtp, child: Text(_busy ? '...' : 'Send OTP')),
+      ] else ...[
+        const Text('OTP (auto-read on this device)', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _code,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          decoration: const InputDecoration(hintText: '6-digit code'),
+        ),
+        if (_devHint != null) Text(_devHint!, style: const TextStyle(color: Brand.green, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        ElevatedButton(onPressed: _busy ? null : _verify, child: Text(_busy ? '...' : 'Verify & Continue')),
+        TextButton(onPressed: _busy ? null : _requestOtp, child: const Text('Resend OTP')),
+      ],
+      const SizedBox(height: 14),
+      const Center(child: Text('Members: your login is created from the society roster.\nTap your number, and the OTP fills itself.',
+          textAlign: TextAlign.center, style: TextStyle(color: Brand.muted, fontSize: 12))),
+    ];
+  }
+
+  // ---- Team (User ID + Password) ----
+  List<Widget> _teamForm() {
+    return [
+      const Text('Team User ID', style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      TextField(
+        controller: _username,
+        autofillHints: const [AutofillHints.username],
+        decoration: const InputDecoration(hintText: 'e.g. admin'),
+      ),
+      const SizedBox(height: 14),
+      const Text('Password', style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      TextField(
+        controller: _password,
+        obscureText: !_showPassword,
+        autofillHints: const [AutofillHints.password],
+        onSubmitted: (_) => _busy ? null : _teamLogin(),
+        decoration: InputDecoration(
+          hintText: 'Your password',
+          suffixIcon: IconButton(
+            tooltip: _showPassword ? 'Hide password' : 'Show password',
+            icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+            onPressed: () => setState(() => _showPassword = !_showPassword),
+          ),
+        ),
+      ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(onPressed: _busy ? null : _forgotPassword, child: const Text('Forgot password?')),
+      ),
+      const SizedBox(height: 6),
+      ElevatedButton(onPressed: _busy ? null : _teamLogin, child: Text(_busy ? '...' : 'Log in')),
+      const SizedBox(height: 14),
+      const Center(child: Text('For committee, managers & legal team.\nMembers: switch to the “Member” tab and log in with your mobile.',
+          textAlign: TextAlign.center, style: TextStyle(color: Brand.muted, fontSize: 12))),
+    ];
   }
 }

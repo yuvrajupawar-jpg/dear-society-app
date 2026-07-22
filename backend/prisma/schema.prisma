@@ -233,15 +233,29 @@ model Case {
 }
 
 model AppUser {
-  id        String     @id @default(cuid())
-  personId  String?
-  person    Person?    @relation(fields: [personId], references: [id])
-  role      Role       @default(OWNER)
-  phone     String     @unique
-  email     String?
-  status    UserStatus @default(INVITED)
-  lastLogin DateTime?
-  otps      Otp[]
+  id           String     @id @default(cuid())
+  personId     String?
+  person       Person?    @relation(fields: [personId], references: [id])
+  role         Role       @default(OWNER)
+  phone        String     @unique
+  email        String?
+  // Team/staff login (COMMITTEE / LEGAL / ADMIN). Members use phone + OTP instead.
+  username     String?    @unique
+  passwordHash String?
+  status       UserStatus @default(INVITED)
+  lastLogin    DateTime?
+  otps         Otp[]
+  resets       PasswordReset[]
+}
+
+model PasswordReset {
+  id        String   @id @default(cuid())
+  userId    String
+  user      AppUser  @relation(fields: [userId], references: [id])
+  tokenHash String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
 }
 
 model Otp {

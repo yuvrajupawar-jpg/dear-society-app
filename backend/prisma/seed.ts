@@ -1,11 +1,40 @@
 import { PrismaClient } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
 const prisma = new PrismaClient();
+
+/**
+ * Ensure the team/staff password logins exist. Idempotent — safe to run on every
+ * deploy. Members use phone + OTP; team (ADMIN/COMMITTEE/LEGAL) use ID + password.
+ * Set SEED_ADMIN_PASSWORD in the environment to control the initial password.
+ */
+async function ensureTeamLogins() {
+  const pw = process.env.SEED_ADMIN_PASSWORD || 'ChangeMe@123';
+  if (!(await prisma.appUser.findUnique({ where: { username: 'admin' } }))) {
+    const p = await prisma.person.create({ data: { name: 'Administrator' } });
+    await prisma.appUser.create({
+      data: { username: 'admin', passwordHash: await bcrypt.hash(pw, 10), role: 'ADMIN', phone: 'admin-root', status: 'ACTIVE', personId: p.id },
+    });
+    // eslint-disable-next-line no-console
+    console.log(`Team admin ready — username: admin · password: ${pw} (CHANGE THIS).`);
+  }
+  // Give the demo committee account a password login too (for testing).
+  const committee = await prisma.appUser.findFirst({ where: { phone: '9999999999' } });
+  if (committee && !committee.username) {
+    await prisma.appUser.update({
+      where: { id: committee.id },
+      data: { username: 'committee', passwordHash: await bcrypt.hash(pw, 10) },
+    });
+    // eslint-disable-next-line no-console
+    console.log(`Committee password login ready — username: committee · password: ${pw}`);
+  }
+}
 
 // Minimal seed so you can log in immediately in dev.
 async function main() {
+  await ensureTeamLogins(); // always runs (idempotent)
   if ((await prisma.society.count()) > 0) {
     // eslint-disable-next-line no-console
-    console.log('Already seeded — skipping.');
+    console.log('Already seeded — skipping demo data.');
     return;
   }
   const society = await prisma.society.create({
