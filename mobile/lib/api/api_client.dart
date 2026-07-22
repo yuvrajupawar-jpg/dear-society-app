@@ -8,7 +8,10 @@ class ApiClient {
   ApiClient({String? baseUrl})
       : baseUrl = baseUrl ?? const String.fromEnvironment(
           'API_BASE',
-          defaultValue: 'http://10.0.2.2:3000/api',
+          // Default to the LIVE backend so the web app works with a plain
+          // `flutter run` (no --dart-define needed). Override with
+          // --dart-define=API_BASE=http://10.0.2.2:3000/api for local dev.
+          defaultValue: 'https://dear-society-api.onrender.com/api',
         );
 
   final String baseUrl;
