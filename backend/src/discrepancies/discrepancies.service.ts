@@ -155,15 +155,19 @@ export class DiscrepanciesService {
   }
 
   // ---------- Seminar submissions ----------
-  async submit(societyId: string, unitId: string, submittedByUserId: string | undefined, data: any) {
-    const unit = await this.prisma.unit.findFirst({ where: { id: unitId, societyId } });
-    if (!unit) throw new BadRequestException('Unknown unit for this society');
+  async submit(societyId: string | undefined, unitId: string, submittedByUserId: string | undefined, data: any) {
+    // societyId is optional — an owner submitting from their mobile only knows
+    // their unit; derive the tenant from the unit itself.
+    const unit = await this.prisma.unit.findFirst({
+      where: { id: unitId, ...(societyId ? { societyId } : {}) },
+    });
+    if (!unit) throw new BadRequestException('Unknown unit');
     if (!data.declaredOwner || !`${data.declaredOwner}`.trim()) {
       throw new BadRequestException('declaredOwner is required');
     }
     return this.db.seminarSubmission.create({
       data: {
-        societyId, unitId, submittedByUserId,
+        societyId: unit.societyId, unitId, submittedByUserId,
         declaredOwner: `${data.declaredOwner}`.trim(),
         declaredCoOwners: data.declaredCoOwners ?? null,
         acquisitionMode: data.acquisitionMode ?? null,

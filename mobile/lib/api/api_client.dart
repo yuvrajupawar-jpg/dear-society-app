@@ -408,6 +408,76 @@ class ApiClient {
     return data;
   }
 
+  // ---------- Discrepancies & seminar workflow (Phase 1–3) ----------
+  Future<Map<String, dynamic>> discrepancySummary(String societyId) async {
+    await _loadToken();
+    final r = await http.get(
+        Uri.parse('$baseUrl/discrepancies/summary?societyId=$societyId'), headers: _headers);
+    return _json(r);
+  }
+
+  Future<List<dynamic>> listDiscrepancies(String societyId, {String? status}) async {
+    await _loadToken();
+    final q = status != null ? '&status=$status' : '';
+    final r = await http.get(
+        Uri.parse('$baseUrl/discrepancies?societyId=$societyId$q'), headers: _headers);
+    return _jsonList(r);
+  }
+
+  Future<Map<String, dynamic>> runCompare(String societyId) async {
+    await _loadToken();
+    final r = await http.post(
+        Uri.parse('$baseUrl/discrepancies/compare?societyId=$societyId'), headers: _headers);
+    return _json(r);
+  }
+
+  Future<Map<String, dynamic>> updateDiscrepancy(String id, Map<String, dynamic> body) async {
+    await _loadToken();
+    final r = await http.patch(Uri.parse('$baseUrl/discrepancies/$id'),
+        headers: _headers, body: jsonEncode(body));
+    return _json(r);
+  }
+
+  Future<Map<String, dynamic>> setOfficeRecord(
+      String societyId, String unitId, Map<String, dynamic> body) async {
+    await _loadToken();
+    final r = await http.post(
+        Uri.parse('$baseUrl/discrepancies/office-record?societyId=$societyId&unitId=$unitId'),
+        headers: _headers, body: jsonEncode(body));
+    return _json(r);
+  }
+
+  Future<List<dynamic>> listSubmissions(String societyId, {String? status}) async {
+    await _loadToken();
+    final q = status != null ? '&status=$status' : '';
+    final r = await http.get(
+        Uri.parse('$baseUrl/discrepancies/submissions?societyId=$societyId$q'), headers: _headers);
+    return _jsonList(r);
+  }
+
+  Future<Map<String, dynamic>> submitSeminar(
+      String unitId, Map<String, dynamic> body, {String? societyId}) async {
+    await _loadToken();
+    final q = societyId != null ? '&societyId=$societyId' : '';
+    final r = await http.post(
+        Uri.parse('$baseUrl/discrepancies/submit?unitId=$unitId$q'),
+        headers: _headers, body: jsonEncode(body));
+    return _json(r);
+  }
+
+  Future<Map<String, dynamic>> decideSubmission(String id, String decision, {String? note}) async {
+    await _loadToken();
+    final r = await http.post(Uri.parse('$baseUrl/discrepancies/submissions/$id/decision'),
+        headers: _headers, body: jsonEncode({'decision': decision, if (note != null) 'note': note}));
+    return _json(r);
+  }
+
+  Future<List<dynamic>> myDiscrepancies() async {
+    await _loadToken();
+    final r = await http.get(Uri.parse('$baseUrl/discrepancies/mine'), headers: _headers);
+    return _jsonList(r);
+  }
+
   List<dynamic> _jsonList(http.Response r) {
     if (r.statusCode >= 400) {
       throw ApiException('Request failed (${r.statusCode})');

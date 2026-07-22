@@ -54,12 +54,12 @@ export class DiscrepanciesController {
   @Post('submit')
   @Roles('OWNER', 'COMMITTEE', 'ADMIN', 'STAFF')
   submit(
-    @Query('societyId') societyId: string,
     @Query('unitId') unitId: string,
     @Body() body: any,
     @CurrentUser() user: JwtUser,
+    @Query('societyId') societyId?: string,
   ) {
-    return this.svc.submit(societyId, unitId, user.sub, body);
+    return this.svc.submit(societyId ?? user.societyId ?? undefined, unitId, user.sub, body);
   }
 
   @Get('submissions')

@@ -8,6 +8,8 @@ import 'reports_screen.dart';
 import 'manage_banners_screen.dart';
 import 'checklist_builder_screen.dart';
 import 'team_users_screen.dart';
+import 'discrepancies_screen.dart';
+import 'seminar_review_screen.dart';
 
 /// Committee shell — 4 tabs. Loads the society, shows the live dashboard and
 /// the member-vs-non-member list, and lets you import a roster.
@@ -213,6 +215,22 @@ class _CommitteeHomeState extends State<CommitteeHome> {
               title: 'Import society roster',
               subtitle: 'Upload the office member list to create flats & logins',
               onTap: _openImport,
+            ),
+            const SectionLabel('Membership workflow'),
+            _actionCard(
+              icon: Icons.compare_arrows_rounded, color: Brand.coral, tint: Brand.coralTint,
+              title: 'Discrepancies',
+              subtitle: 'Compare committee list vs office record; flag & resolve',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => DiscrepanciesScreen(societyId: _societyId!))),
+            ),
+            const SizedBox(height: 12),
+            _actionCard(
+              icon: Icons.how_to_reg_rounded, color: Brand.green, tint: Brand.greenTint,
+              title: 'Seminar review',
+              subtitle: 'Advocate approves or rejects owner submissions',
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => SeminarReviewScreen(societyId: _societyId!))),
             ),
             const SectionLabel('Setup'),
             _actionCard(
