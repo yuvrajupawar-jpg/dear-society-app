@@ -1,0 +1,52 @@
+# Render Blueprint — one-click deploy of the Dear Society backend + PostgreSQL.
+# In Render: New + -> Blueprint -> connect this repo. Render reads this file,
+# creates the database and the web service, and wires DATABASE_URL automatically.
+#
+# Plans below target a persistent (paid) setup (~$13/mo) suitable for a real launch.
+# To try it free first, change `plan: starter` -> `free` and `plan: basic-256mb` ->
+# `free` in the Apply screen (note: free DB expires in 30 days, free web spins down,
+# and free web cannot mount the uploads disk — remove the `disk:` block if using free).
+
+databases:
+  - name: dear-society-db
+    databaseName: dearsociety
+    plan: basic-256mb        # ~$6/mo · adjust in the Apply screen if needed
+
+services:
+  - type: web
+    name: dear-society-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: starter            # $7/mo · needed for a persistent uploads disk
+    healthCheckPath: /api/health
+    # Push the schema, seed initial data (idempotent), then start the API.
+    dockerCommand: sh -c "npx prisma db push --accept-data-loss && npx prisma db seed && node dist/main.js"
+    disk:
+      name: uploads
+      mountPath: /app/uploads
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dear-society-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true        # Render generates a strong secret
+      - key: JWT_EXPIRES_IN
+        value: "30d"
+      - key: OTP_TTL_SECONDS
+        value: "300"
+      # PILOT ONLY: returns the OTP in the API response so you can log in without an
+      # SMS gateway. Turn this OFF (remove or set "false") before real public users,
+      # and configure a real SMS/WhatsApp gateway (see NOTIFY_* below).
+      - key: OTP_DEV_ECHO
+        value: "true"
+      # Lock CORS to your web origin(s) in production, comma-separated. Leave unset to allow all.
+      # - key: CORS_ORIGINS
+      #   value: "https://dearsociety.in"
+      # --- Real notification gateway (fill in when going past pilot) ---
+      # - key: NOTIFY_SMS
+      #   value: "msg91"
+      # - key: MSG91_AUTHKEY
+      #   sync: false            # set the secret value in the dashboard, not in git
