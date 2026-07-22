@@ -20,8 +20,8 @@ services:
     dockerContext: ./backend
     plan: starter            # $7/mo · needed for a persistent uploads disk
     healthCheckPath: /api/health
-    # Push the schema, seed initial data (idempotent), then start the API.
-    dockerCommand: sh -c "npx prisma db push --accept-data-loss && npx prisma db seed && node dist/main.js"
+    # start.sh applies the schema, seeds once (idempotent), then starts the API.
+    dockerCommand: sh start.sh
     disk:
       name: uploads
       mountPath: /app/uploads

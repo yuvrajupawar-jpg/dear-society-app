@@ -14,5 +14,5 @@ COPY . .
 RUN npx prisma generate && npm run build
 
 EXPOSE 3000
-# Compose overrides this to run db push + seed first; this is the fallback.
-CMD ["node", "dist/main.js"]
+# start.sh applies the schema, seeds once, then starts the API.
+CMD ["sh", "start.sh"]
