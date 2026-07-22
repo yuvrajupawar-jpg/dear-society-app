@@ -47,81 +47,146 @@ class _RosterImportScreenState extends State<RosterImportScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Import Roster')),
-      body: Padding(
+      body: ListView(
         padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Upload your office member list (xlsx): one sheet per wing with '
-              'Building No., Flat No., Name1–Name4, Byelaws Sign. If it has a "Form Responses" '
-              'sheet, mobile & email are matched to each flat automatically.',
-              style: TextStyle(color: Brand.muted)),
-          const SizedBox(height: 16),
-          InkWell(
-            onTap: _busy ? null : _pickAndUpload,
-            child: DottedBox(
-              child: Column(children: [
-                const Icon(Icons.upload_file, size: 30, color: Brand.amberDark),
-                const SizedBox(height: 6),
-                Text(_fileName ?? 'Choose file & upload',
-                    style: const TextStyle(fontWeight: FontWeight.w800, color: Brand.amberDark)),
-                const SizedBox(height: 4),
-                const Text('xlsx / xls / csv', style: TextStyle(color: Brand.muted, fontSize: 12)),
-              ]),
-            ),
+        children: [
+          // Format hint
+          AppCard(
+            color: Brand.amberTint,
+            border: Border.all(color: const Color(0xFFF3E2BC)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: const [
+              Icon(Icons.info_outline_rounded, color: Brand.amberDeep, size: 20),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Upload your office member list (xlsx): one sheet per wing with Building No., '
+                  'Flat No., Name1–Name4 and Byelaws Sign. A “Form Responses” sheet, if present, '
+                  'auto-matches mobile & email to each flat.',
+                  style: TextStyle(color: Color(0xFF7A5A12), fontSize: 12.5, height: 1.4, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ]),
           ),
           const SizedBox(height: 16),
-          if (_busy) const Center(child: CircularProgressIndicator()),
-          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+          // Dropzone
+          _Dropzone(fileName: _fileName, busy: _busy, onTap: _busy ? null : _pickAndUpload),
+          const SizedBox(height: 16),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4)),
+                SizedBox(width: 10),
+                Text('Importing…', style: TextStyle(color: Brand.muted, fontWeight: FontWeight.w600)),
+              ]),
+            ),
+          if (_error != null)
+            AppCard(
+              color: Brand.coralTint,
+              border: Border.all(color: const Color(0xFFF6CFCC)),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Icon(Icons.error_outline_rounded, color: Brand.coral, size: 20),
+                const SizedBox(width: 12),
+                Expanded(child: Text(_error!, style: const TextStyle(color: Brand.coral, fontSize: 12.5, fontWeight: FontWeight.w600))),
+              ]),
+            ),
           if (_result != null) _resultCard(_result!),
-        ]),
+        ],
       ),
     );
   }
 
   Widget _resultCard(Map<String, dynamic> r) {
     final errors = (r['errors'] as List?) ?? [];
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: const [
-            Icon(Icons.check_circle, color: Brand.green),
-            SizedBox(width: 8),
-            Text('Roster imported', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-          ]),
-          const SizedBox(height: 8),
-          Text('Flats imported: ${r['flats'] ?? r['totalRows']}'),
-          Text('Member logins created: ${r['created']}'),
-          Text('Joint-owner flats: ${r['jointOwners'] ?? 0}'),
-          Text('Bye-laws signed: ${r['byelawsSigned'] ?? 0}'),
-          Text('Warnings: ${errors.length}',
-              style: TextStyle(color: errors.isEmpty ? Brand.green : Brand.amberDark)),
-          if (errors.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            ...errors.take(5).map((e) => Text('• Row ${e['row']}: ${e['reason']}',
-                style: const TextStyle(fontSize: 12, color: Brand.muted))),
-          ],
-          const SizedBox(height: 12),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Done — refresh members'),
+    final flats = '${r['flats'] ?? r['totalRows'] ?? 0}';
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          IconChip(Icons.check_circle_rounded, color: Brand.green, tint: Brand.greenTint),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text('Roster imported', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Brand.ink)),
           ),
         ]),
+        const SizedBox(height: 16),
+        Row(children: [
+          Expanded(child: _miniStat(flats, 'Flats', Brand.blue, Brand.blueTint)),
+          const SizedBox(width: 10),
+          Expanded(child: _miniStat('${r['created'] ?? 0}', 'Logins', Brand.green, Brand.greenTint)),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: _miniStat('${r['jointOwners'] ?? 0}', 'Joint owners', Brand.amberDeep, Brand.amberTint)),
+          const SizedBox(width: 10),
+          Expanded(child: _miniStat('${r['byelawsSigned'] ?? 0}', 'Bye-laws signed', Brand.ink, const Color(0xFFEDEFF3))),
+        ]),
+        if (errors.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text('${errors.length} warning${errors.length == 1 ? '' : 's'}',
+              style: const TextStyle(color: Brand.amberDeep, fontWeight: FontWeight.w800, fontSize: 13)),
+          const SizedBox(height: 6),
+          ...errors.take(5).map((e) => Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text('• Row ${e['row']}: ${e['reason']}',
+                    style: const TextStyle(fontSize: 12, color: Brand.muted)),
+              )),
+        ],
+        const SizedBox(height: 18),
+        GradientButton(
+          label: 'Done — refresh members',
+          icon: Icons.done_all_rounded,
+          onPressed: () => Navigator.pop(context, true),
+        ),
+      ]),
+    );
+  }
+
+  Widget _miniStat(String value, String label, Color color, Color tint) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(14)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color, letterSpacing: -0.5)),
+          const SizedBox(height: 2),
+          Text(label, style: const TextStyle(fontSize: 12, color: Brand.muted, fontWeight: FontWeight.w600)),
+        ]),
+      );
+}
+
+class _Dropzone extends StatelessWidget {
+  const _Dropzone({required this.fileName, required this.busy, required this.onTap});
+  final String? fileName;
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(Brand.radius),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFCFCFD),
+            borderRadius: BorderRadius.circular(Brand.radius),
+            border: Border.all(color: Brand.amber.withOpacity(0.5), width: 1.6),
+          ),
+          child: Column(children: [
+            Container(
+              width: 58, height: 58,
+              decoration: BoxDecoration(gradient: Brand.amberGradient, borderRadius: BorderRadius.circular(18), boxShadow: Brand.glowShadow),
+              child: const Icon(Icons.cloud_upload_rounded, color: Colors.white, size: 30),
+            ),
+            const SizedBox(height: 14),
+            Text(fileName ?? 'Choose file & upload',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.w800, color: Brand.ink, fontSize: 15)),
+            const SizedBox(height: 4),
+            const Text('xlsx · xls · csv', style: TextStyle(color: Brand.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+          ]),
+        ),
       ),
     );
   }
-}
-
-class DottedBox extends StatelessWidget {
-  const DottedBox({super.key, required this.child});
-  final Widget child;
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFFDF6),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Brand.amber, width: 2),
-        ),
-        child: child,
-      );
 }

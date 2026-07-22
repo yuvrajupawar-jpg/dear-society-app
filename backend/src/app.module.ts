@@ -16,6 +16,7 @@ import { AuditModule } from './audit/audit.module';
 import { ContentModule } from './content/content.module';
 import { ChecklistModule } from './checklist/checklist.module';
 import { OcrModule } from './ocr/ocr.module';
+import { DiscrepanciesModule } from './discrepancies/discrepancies.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { OcrModule } from './ocr/ocr.module';
     ReportsModule,
     ContentModule,
     ChecklistModule,
+    DiscrepanciesModule,
     AuditModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

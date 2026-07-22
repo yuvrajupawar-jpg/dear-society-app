@@ -179,46 +179,89 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(height: 12),
-                  Center(
-                    child: Container(
-                      width: 64, height: 64,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFFCBD0D8), width: 2),
-                        borderRadius: BorderRadius.circular(14),
-                        color: const Color(0xFFF7F8FA),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFFDF6E9), Brand.bg],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 20),
+                    Center(
+                      child: Container(
+                        width: 76, height: 76,
+                        decoration: BoxDecoration(
+                          gradient: Brand.amberGradient,
+                          borderRadius: BorderRadius.circular(22),
+                          boxShadow: Brand.glowShadow,
+                        ),
+                        child: const Icon(Icons.apartment_rounded, color: Colors.white, size: 40),
                       ),
-                      child: const Center(child: Text('LOGO',
-                          style: TextStyle(color: Brand.muted, fontWeight: FontWeight.w800, fontSize: 10))),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Center(child: Text('Dear Society', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-                  const Center(child: Text('Membership & Records', style: TextStyle(color: Brand.muted))),
-                  const SizedBox(height: 20),
-                  // Member/Team toggle — hidden on web (web is team-only).
-                  if (!kIsWeb) ...[_modeToggle(), const SizedBox(height: 18)],
-                  if (_mode == 'member') ..._memberForm() else ..._teamForm(),
-                  if (_error != null) Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(_error!, style: const TextStyle(color: Colors.red)),
-                  ),
-                ],
+                    const SizedBox(height: 18),
+                    const Center(child: Text('Dear Society',
+                        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: Brand.ink, letterSpacing: -0.5))),
+                    const SizedBox(height: 4),
+                    const Center(child: Text('Membership & Records',
+                        style: TextStyle(color: Brand.muted, fontWeight: FontWeight.w600, fontSize: 14))),
+                    const SizedBox(height: 26),
+                    AppCard(
+                      padding: const EdgeInsets.all(22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Member/Team toggle — hidden on web (web is team-only).
+                          if (!kIsWeb) ...[_modeToggle(), const SizedBox(height: 20)],
+                          if (_mode == 'member') ..._memberForm() else ..._teamForm(),
+                          if (_error != null) Padding(
+                            padding: const EdgeInsets.only(top: 14),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Brand.coralTint,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(children: [
+                                const Icon(Icons.error_outline, color: Brand.coral, size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(child: Text(_friendlyError(_error!),
+                                    style: const TextStyle(color: Brand.coral, fontSize: 12.5, fontWeight: FontWeight.w600))),
+                              ]),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  String _friendlyError(String raw) {
+    final e = raw.toLowerCase();
+    if (e.contains('401') || e.contains('unauthorized') || e.contains('invalid')) {
+      return 'Incorrect User ID or password. Please try again.';
+    }
+    if (e.contains('failed to fetch') || e.contains('socket') || e.contains('timed out')) {
+      return 'Can’t reach the server. Check your connection and try again.';
+    }
+    return raw.replaceAll('Exception: ', '');
   }
 
   Widget _modeToggle() => Container(
@@ -284,8 +327,8 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
             ),
           ),
         ),
-        const SizedBox(height: 14),
-        ElevatedButton(onPressed: _busy ? null : _requestOtp, child: Text(_busy ? '...' : 'Send OTP')),
+        const SizedBox(height: 16),
+        GradientButton(label: 'Send OTP', icon: Icons.sms_outlined, loading: _busy, onPressed: _requestOtp),
       ] else ...[
         const Text('OTP (auto-read on this device)', style: TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
@@ -296,8 +339,9 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
           decoration: const InputDecoration(hintText: '6-digit code'),
         ),
         if (_devHint != null) Text(_devHint!, style: const TextStyle(color: Brand.green, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        ElevatedButton(onPressed: _busy ? null : _verify, child: Text(_busy ? '...' : 'Verify & Continue')),
+        const SizedBox(height: 10),
+        GradientButton(label: 'Verify & Continue', icon: Icons.check_rounded, loading: _busy, onPressed: _verify),
+        const SizedBox(height: 4),
         TextButton(onPressed: _busy ? null : _requestOtp, child: const Text('Resend OTP')),
       ],
       const SizedBox(height: 14),
@@ -337,11 +381,14 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
         alignment: Alignment.centerRight,
         child: TextButton(onPressed: _busy ? null : _forgotPassword, child: const Text('Forgot password?')),
       ),
-      const SizedBox(height: 6),
-      ElevatedButton(onPressed: _busy ? null : _teamLogin, child: Text(_busy ? '...' : 'Log in')),
-      const SizedBox(height: 14),
-      const Center(child: Text('For committee, managers & legal team.\nMembers: switch to the “Member” tab and log in with your mobile.',
-          textAlign: TextAlign.center, style: TextStyle(color: Brand.muted, fontSize: 12))),
+      const SizedBox(height: 8),
+      GradientButton(label: 'Log in', icon: Icons.login_rounded, loading: _busy, onPressed: _teamLogin),
+      const SizedBox(height: 16),
+      Center(child: Text(
+          kIsWeb
+              ? 'For committee, office staff & legal team.\nSociety members use the mobile app to sign in.'
+              : 'For committee, managers & legal team.\nMembers: switch to the “Member” tab and log in with your mobile.',
+          textAlign: TextAlign.center, style: const TextStyle(color: Brand.muted, fontSize: 12.5, height: 1.4))),
     ];
   }
 }

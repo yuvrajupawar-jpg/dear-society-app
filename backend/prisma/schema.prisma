@@ -110,6 +110,37 @@ enum ImportStatus {
   ERROR
 }
 
+// ---- Discrepancy / seminar workflow ----
+enum DiscrepancyField {
+  OWNER_NAME
+  CO_OWNERS
+  ADDRESS
+  ACQUISITION
+  CONTACT
+  MISSING_OWNER
+  OTHER
+}
+
+enum DiscrepancyStatus {
+  OPEN               // freshly detected by comparison
+  FLAGGED_TO_COMMITTEE // surfaced to committee to act on
+  RESOLVED           // reconciled (advocate approved / data fixed)
+  DISMISSED          // not a real discrepancy
+}
+
+enum SubmissionStatus {
+  SUBMITTED       // owner filled the seminar form
+  UNDER_REVIEW    // advocate looking at it
+  APPROVED        // advocate approved at seminar
+  REJECTED        // advocate rejected -> member sees discrepancy
+}
+
+enum RecordSource {
+  COMMITTEE   // committee-provided list (roster import)
+  OFFICE      // office-prepared authoritative list (from documents)
+  OWNER       // owner-declared (seminar form)
+}
+
 // ---------- Core ----------
 model Society {
   id         String   @id @default(cuid())
@@ -140,7 +171,72 @@ model Unit {
   declaredReason String? // owner-declared acquisition: ORIGINAL|TRANSFER|GIFT|RELEASE|DEATH|ASSOCIATE
   memberships Membership[]
   documents   Document[]
+  officeRecord  OfficeRecord?
+  submissions   SeminarSubmission[]
+  discrepancies Discrepancy[]
   @@unique([societyId, wing, flatNo])
+}
+
+// Office-prepared authoritative record for a flat, built from primary documents
+// (agreement / Index-II / gift / release / succession). One per Unit.
+model OfficeRecord {
+  id             String   @id @default(cuid())
+  societyId      String
+  unitId         String   @unique
+  unit           Unit     @relation(fields: [unitId], references: [id])
+  ownerName      String?  // authoritative 1st owner per documents
+  coOwners       String?  // joint owners, " / " separated
+  address        String?
+  acquisitionMode String? // ORIGINAL|TRANSFER|GIFT|RELEASE|DEATH
+  mobile         String?
+  email          String?
+  documentRefs   Json?    // which documents this was derived from
+  preparedBy     String?
+  verified       Boolean  @default(false)
+  note           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// Owner-declared details captured in-app at the seminar; the advocate then
+// approves or rejects each submission.
+model SeminarSubmission {
+  id                String           @id @default(cuid())
+  societyId         String
+  unitId            String
+  unit              Unit             @relation(fields: [unitId], references: [id])
+  submittedByUserId String?
+  declaredOwner     String
+  declaredCoOwners  String?
+  acquisitionMode   String?
+  mobile            String?
+  email             String?
+  docs              Json?            // uploaded proof URIs
+  status            SubmissionStatus @default(SUBMITTED)
+  advocateNote      String?
+  decidedBy         String?
+  decidedAt         DateTime?
+  createdAt         DateTime         @default(now())
+}
+
+// A detected mismatch between the committee list, the office authoritative
+// record and/or the owner-declared data. When rejected/unresolved it can be
+// made visible to the member in their mobile login.
+model Discrepancy {
+  id              String            @id @default(cuid())
+  societyId       String
+  unitId          String
+  unit            Unit              @relation(fields: [unitId], references: [id])
+  field           DiscrepancyField
+  committeeValue  String?
+  officeValue     String?
+  ownerValue      String?
+  status          DiscrepancyStatus @default(OPEN)
+  visibleToMember Boolean           @default(false)
+  note            String?
+  createdAt       DateTime          @default(now())
+  resolvedAt      DateTime?
+  @@unique([unitId, field])
 }
 
 model Person {

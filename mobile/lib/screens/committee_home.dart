@@ -172,74 +172,93 @@ class _CommitteeHomeState extends State<CommitteeHome> {
             return const Center(child: CircularProgressIndicator());
           }
           final d = snap.data ?? {};
-          return ListView(padding: const EdgeInsets.all(14), children: [
-            GridView.count(
-              crossAxisCount: 3,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.05,
-              mainAxisSpacing: 10, crossAxisSpacing: 10,
-              children: [
-                _stat('${d['members'] ?? 0}', 'Members', Brand.green),
-                _stat('${d['nonMembers'] ?? 0}', 'Non-members', Colors.red),
-                _stat('${d['pending'] ?? 0}', 'Pending', Brand.amberDark),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.upload_file, color: Brand.amberDark),
-                title: const Text('Import society roster'),
-                subtitle: const Text('Upload the prescribed xlsx/csv to create flats & logins'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _openImport,
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(4, 14, 4, 6),
-              child: Text('Admin', style: TextStyle(fontWeight: FontWeight.w800, color: Brand.muted, fontSize: 12)),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: Brand.amberDark),
-                title: const Text('Manage banners'),
-                subtitle: const Text('Upload & reorder the home carousel photos'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const ManageBannersScreen())),
-              ),
-            ),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.checklist_outlined, color: Brand.amberDark),
-                title: const Text('Checklist builder'),
-                subtitle: const Text('Configure the documents members must provide'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.push(context,
-                    MaterialPageRoute(builder: (_) => const ChecklistBuilderScreen())),
-              ),
-            ),
-            if (_isAdmin)
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.group_outlined, color: Brand.amberDark),
-                  title: const Text('Team & Users'),
-                  subtitle: const Text('Add/remove committee, managers & office staff'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.push(context,
-                      MaterialPageRoute(builder: (_) => const TeamUsersScreen())),
+          final total = (d['members'] ?? 0) + (d['nonMembers'] ?? 0) + (d['pending'] ?? 0);
+          return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+            // Greeting + total flats banner
+            AppCard(
+              gradient: Brand.inkGradient,
+              padding: const EdgeInsets.all(20),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_societyName,
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17, height: 1.2)),
+                    const SizedBox(height: 4),
+                    Text('$total flats on record',
+                        style: TextStyle(color: Colors.white.withOpacity(0.72), fontSize: 13, fontWeight: FontWeight.w600)),
+                  ]),
                 ),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(14)),
+                  child: const Icon(Icons.domain_rounded, color: Brand.amber, size: 26),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              height: 120,
+              child: Row(children: [
+                Expanded(child: StatTile(value: '${d['members'] ?? 0}', label: 'Members', icon: Icons.verified_user_rounded, color: Brand.green, tint: Brand.greenTint)),
+                const SizedBox(width: 12),
+                Expanded(child: StatTile(value: '${d['nonMembers'] ?? 0}', label: 'Non-members', icon: Icons.person_off_rounded, color: Brand.coral, tint: Brand.coralTint)),
+                const SizedBox(width: 12),
+                Expanded(child: StatTile(value: '${d['pending'] ?? 0}', label: 'Pending', icon: Icons.hourglass_bottom_rounded, color: Brand.amberDeep, tint: Brand.amberTint)),
+              ]),
+            ),
+            const SectionLabel('Data'),
+            _actionCard(
+              icon: Icons.upload_file_rounded, color: Brand.blue, tint: Brand.blueTint,
+              title: 'Import society roster',
+              subtitle: 'Upload the office member list to create flats & logins',
+              onTap: _openImport,
+            ),
+            const SectionLabel('Setup'),
+            _actionCard(
+              icon: Icons.photo_library_rounded, color: Brand.amberDeep, tint: Brand.amberTint,
+              title: 'Manage banners',
+              subtitle: 'Upload & reorder the home carousel photos',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ManageBannersScreen())),
+            ),
+            const SizedBox(height: 12),
+            _actionCard(
+              icon: Icons.checklist_rounded, color: Brand.green, tint: Brand.greenTint,
+              title: 'Checklist builder',
+              subtitle: 'Configure the documents members must provide',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChecklistBuilderScreen())),
+            ),
+            if (_isAdmin) ...[
+              const SizedBox(height: 12),
+              _actionCard(
+                icon: Icons.group_rounded, color: Brand.blue, tint: Brand.blueTint,
+                title: 'Team & Users',
+                subtitle: 'Add or remove committee & office staff',
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeamUsersScreen())),
               ),
+            ],
           ]);
         },
       );
 
-  Widget _stat(String n, String label, Color c) => Card(
-        child: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(n, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: c)),
-            Text(label, style: const TextStyle(fontSize: 11, color: Brand.muted)),
-          ]),
-        ),
+  Widget _actionCard({
+    required IconData icon, required Color color, required Color tint,
+    required String title, required String subtitle, required VoidCallback onTap,
+  }) =>
+      AppCard(
+        onTap: onTap,
+        padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          IconChip(icon, color: color, tint: tint),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Brand.ink)),
+              const SizedBox(height: 2),
+              Text(subtitle, style: const TextStyle(color: Brand.muted, fontSize: 12.5, height: 1.3)),
+            ]),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: Brand.muted),
+        ]),
       );
 }
