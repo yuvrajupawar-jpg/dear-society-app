@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
@@ -79,13 +79,13 @@ export class AuthService {
       where: { id: user.id },
       data: { status: 'ACTIVE', lastLogin: new Date() },
     });
-    const token = await this.jwt.signAsync({ sub: user.id, role: user.role, personId: user.personId });
-    return { token, role: user.role };
+    const token = await this.jwt.signAsync({ sub: user.id, role: user.role, personId: user.personId, societyId: user.societyId });
+    return { token, role: user.role, societyId: user.societyId };
   }
 
   // ==================== Team / staff auth (User ID + Password) ====================
   // Only COMMITTEE / LEGAL / ADMIN use this. Members (OWNER) use phone + OTP.
-  private static STAFF_ROLES = ['COMMITTEE', 'LEGAL', 'ADMIN'];
+  private static STAFF_ROLES = ['COMMITTEE', 'STAFF', 'ADMIN'];
 
   /** Team login with username + password. */
   async loginPassword(dto: { username: string; password: string }) {
@@ -101,27 +101,93 @@ export class AuthService {
     await this.prisma.appUser.update({
       where: { id: user.id }, data: { status: 'ACTIVE', lastLogin: new Date() },
     });
-    const token = await this.jwt.signAsync({ sub: user.id, role: user.role, personId: user.personId });
-    return { token, role: user.role, name: username };
+    const token = await this.jwt.signAsync({ sub: user.id, role: user.role, personId: user.personId, societyId: user.societyId });
+    return { token, role: user.role, name: username, societyId: user.societyId };
   }
 
-  /** Create a team/staff account (admin only). */
-  async createTeamUser(dto: { username: string; password: string; name: string; email?: string; role?: string; phone?: string }) {
+  /**
+   * Admin creates a team account (no password). Generates a "set your password"
+   * link (valid 7 days) and emails it; the link is also returned so the admin can
+   * share it directly if email isn't configured yet.
+   */
+  async createTeamUser(dto: { username: string; name: string; email?: string; role?: string; phone?: string; societyId?: string }) {
     const username = (dto.username || '').toLowerCase().trim();
     if (username.length < 3) throw new BadRequestException('Username must be at least 3 characters');
-    if ((dto.password || '').length < 8) throw new BadRequestException('Password must be at least 8 characters');
+    if (!dto.name || !dto.name.trim()) throw new BadRequestException('Name is required');
     const clash = await this.prisma.appUser.findUnique({ where: { username } });
     if (clash) throw new BadRequestException('That username is already taken');
     const role = (AuthService.STAFF_ROLES.includes(dto.role || '') ? dto.role : 'COMMITTEE') as any;
+    // Committee/manager belong to one society; office roles (ADMIN/LEGAL) are global.
+    const perSociety = role === 'COMMITTEE';
+    let societyId: string | null = null;
+    if (perSociety) {
+      if (!dto.societyId) throw new BadRequestException('A society is required for committee/manager accounts');
+      const soc = await this.prisma.society.findUnique({ where: { id: dto.societyId } });
+      if (!soc) throw new BadRequestException('Society not found');
+      societyId = dto.societyId;
+    }
     const person = await this.prisma.person.create({ data: { name: dto.name, email: dto.email, mobile: dto.phone } });
     const phone = (dto.phone || '').replace(/\D/g, '') || `team-${person.id}`;
     const user = await this.prisma.appUser.create({
-      data: {
-        username, passwordHash: await bcrypt.hash(dto.password, 10),
-        role, email: dto.email, phone, personId: person.id, status: 'ACTIVE',
-      },
+      data: { username, role, email: dto.email, phone, personId: person.id, status: 'INVITED', societyId },
     });
-    return { id: user.id, username, role, name: dto.name };
+    const link = await this.issueResetLink(user.id, 7 * 24 * 3600_000);
+    if (dto.email) await this.notify.sendPasswordReset({ email: dto.email }, link, dto.name);
+    return { id: user.id, username, role, name: dto.name, status: 'INVITED', inviteLink: link };
+  }
+
+  /** List team/staff accounts (admin). Optionally filter by society. */
+  async listTeamUsers(societyId?: string) {
+    const users = await this.prisma.appUser.findMany({
+      where: { role: { in: AuthService.STAFF_ROLES as any }, ...(societyId ? { societyId } : {}) },
+      include: { person: true, society: true }, orderBy: [{ role: 'asc' }, { username: 'asc' }],
+    });
+    return users.map((u: any) => ({
+      id: u.id, username: u.username, role: u.role, status: u.status,
+      name: u.person?.name ?? '', email: u.email ?? u.person?.email ?? '',
+      societyId: u.societyId, society: u.society?.name ?? null,
+      lastLogin: u.lastLogin, hasPassword: !!u.passwordHash,
+    }));
+  }
+
+  /** Enable / disable / re-invite a team account (admin). */
+  async setTeamUserStatus(id: string, status: string) {
+    if (!['ACTIVE', 'DISABLED', 'INVITED'].includes(status)) throw new BadRequestException('Invalid status');
+    const u = await this.prisma.appUser.findUnique({ where: { id } });
+    if (!u) throw new NotFoundException('User not found');
+    await this.prisma.appUser.update({ where: { id }, data: { status: status as any } });
+    return { id, status };
+  }
+
+  /** Re-send a set/reset-password link for a team account (admin). */
+  async resendInvite(id: string) {
+    const u = await this.prisma.appUser.findUnique({ where: { id }, include: { person: true } });
+    if (!u) throw new NotFoundException('User not found');
+    const link = await this.issueResetLink(u.id, 7 * 24 * 3600_000);
+    const email = u.email || u.person?.email;
+    if (email) await this.notify.sendPasswordReset({ email }, link, u.person?.name ?? undefined);
+    return { id, inviteLink: link };
+  }
+
+  /** Delete a team account (admin). The primary `admin` account is protected. */
+  async deleteTeamUser(id: string) {
+    const u = await this.prisma.appUser.findUnique({ where: { id } });
+    if (!u) throw new NotFoundException('User not found');
+    if (u.username === 'admin') throw new BadRequestException('The primary admin account cannot be deleted');
+    await this.prisma.otp.deleteMany({ where: { userId: id } });
+    await this.prisma.passwordReset.deleteMany({ where: { userId: id } });
+    await this.prisma.appUser.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  /** Create a password-reset token and return the link. */
+  private async issueResetLink(userId: string, ttlMs: number) {
+    const raw = require('crypto').randomBytes(24).toString('hex');
+    await this.prisma.passwordReset.create({
+      data: { userId, tokenHash: await bcrypt.hash(raw, 8), expiresAt: new Date(Date.now() + ttlMs) },
+    });
+    const base = process.env.APP_BASE_URL || 'https://app.dearsociety.in';
+    return `${base}/reset?token=${raw}`;
   }
 
   /** Forgot password: email a reset link. Always returns a generic message. */

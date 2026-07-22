@@ -6,7 +6,7 @@ import { MembersService } from './members.service';
 
 @Controller('members')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('COMMITTEE', 'ADMIN', 'LEGAL')
+@Roles('COMMITTEE', 'ADMIN', 'STAFF')
 export class MembersController {
   constructor(private members: MembersService) {}
 

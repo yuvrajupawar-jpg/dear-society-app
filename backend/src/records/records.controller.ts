@@ -6,7 +6,7 @@ import { RecordsService } from './records.service';
 
 @Controller()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('COMMITTEE', 'ADMIN', 'LEGAL')
+@Roles('COMMITTEE', 'ADMIN', 'STAFF')
 export class RecordsController {
   constructor(private records: RecordsService) {}
 

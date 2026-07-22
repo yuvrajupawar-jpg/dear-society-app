@@ -38,9 +38,13 @@ export class ResetPasswordDto {
 
 export class CreateTeamUserDto {
   @IsString() @Length(3, 40) username!: string;
-  @IsString() @Length(8, 100) password!: string;
   @IsString() name!: string;
   @IsOptional() @IsString() email?: string;
-  @IsOptional() @IsIn(['COMMITTEE', 'LEGAL', 'ADMIN']) role?: string;
+  @IsOptional() @IsIn(['COMMITTEE', 'STAFF', 'ADMIN']) role?: string;
   @IsOptional() @IsString() phone?: string;
+  @IsOptional() @IsString() societyId?: string;
+}
+
+export class TeamStatusDto {
+  @IsIn(['ACTIVE', 'DISABLED', 'INVITED']) status!: string;
 }

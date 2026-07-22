@@ -5,8 +5,11 @@ import { PrismaService } from '../prisma/prisma.service';
 export class SocietyService {
   constructor(private prisma: PrismaService) {}
 
-  list() {
+  /** Committee (societyId set) sees only their society; office sees all. */
+  list(user?: { role?: string; societyId?: string | null }) {
+    const where = user && user.societyId ? { id: user.societyId } : {};
     return this.prisma.society.findMany({
+      where,
       orderBy: { createdAt: 'desc' },
       select: { id: true, name: true, regnNo: true, shareValue: true },
     });

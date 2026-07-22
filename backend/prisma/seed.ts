@@ -9,23 +9,34 @@ const prisma = new PrismaClient();
  */
 async function ensureTeamLogins() {
   const pw = process.env.SEED_ADMIN_PASSWORD || 'ChangeMe@123';
+  // Office admin (global): manages all societies + users.
   if (!(await prisma.appUser.findUnique({ where: { username: 'admin' } }))) {
     const p = await prisma.person.create({ data: { name: 'Administrator' } });
     await prisma.appUser.create({
       data: { username: 'admin', passwordHash: await bcrypt.hash(pw, 10), role: 'ADMIN', phone: 'admin-root', status: 'ACTIVE', personId: p.id },
     });
     // eslint-disable-next-line no-console
-    console.log(`Team admin ready — username: admin · password: ${pw} (CHANGE THIS).`);
+    console.log(`Office admin ready — username: admin · password: ${pw} (CHANGE THIS).`);
   }
-  // Give the demo committee account a password login too (for testing).
+  // Office staff (global): processes across all societies, no user management.
+  if (!(await prisma.appUser.findUnique({ where: { username: 'staff' } }))) {
+    const p = await prisma.person.create({ data: { name: 'Office Staff' } });
+    await prisma.appUser.create({
+      data: { username: 'staff', passwordHash: await bcrypt.hash(pw, 10), role: 'STAFF', phone: 'office-staff', status: 'ACTIVE', personId: p.id },
+    });
+  }
+  // Demo society committee (scoped to the demo society) — for testing.
+  const society = await prisma.society.findFirst();
   const committee = await prisma.appUser.findFirst({ where: { phone: '9999999999' } });
-  if (committee && !committee.username) {
+  if (committee) {
     await prisma.appUser.update({
       where: { id: committee.id },
-      data: { username: 'committee', passwordHash: await bcrypt.hash(pw, 10) },
+      data: {
+        username: committee.username ?? 'committee',
+        passwordHash: committee.passwordHash ?? (await bcrypt.hash(pw, 10)),
+        societyId: society?.id ?? committee.societyId,
+      },
     });
-    // eslint-disable-next-line no-console
-    console.log(`Committee password login ready — username: committee · password: ${pw}`);
   }
 }
 

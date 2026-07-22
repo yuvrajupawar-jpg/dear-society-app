@@ -32,21 +32,21 @@ export class ChecklistController {
 
   // ---- config (legal team / admin) ----
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('LEGAL', 'ADMIN', 'COMMITTEE')
+  @Roles('STAFF', 'ADMIN', 'COMMITTEE')
   @Post()
   create(@Body() dto: ItemDto) {
     return this.checklist.createItem(dto);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('LEGAL', 'ADMIN', 'COMMITTEE')
+  @Roles('STAFF', 'ADMIN', 'COMMITTEE')
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: Partial<ItemDto>) {
     return this.checklist.updateItem(id, dto);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('LEGAL', 'ADMIN', 'COMMITTEE')
+  @Roles('STAFF', 'ADMIN', 'COMMITTEE')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.checklist.removeItem(id);

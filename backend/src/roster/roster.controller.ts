@@ -9,7 +9,7 @@ import { RosterService } from './roster.service';
 
 @Controller('roster')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('COMMITTEE', 'ADMIN', 'LEGAL')
+@Roles('COMMITTEE', 'ADMIN', 'STAFF')
 export class RosterController {
   constructor(private roster: RosterService) {}
 

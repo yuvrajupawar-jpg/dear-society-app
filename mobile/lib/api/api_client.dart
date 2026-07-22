@@ -63,19 +63,39 @@ class ApiClient {
     final r = await http.post(Uri.parse('$baseUrl/auth/verify-otp'),
         headers: _headers, body: jsonEncode({'phone': phone, 'code': code}));
     final data = _json(r);
-    await _saveToken(data['token'] as String);
+    await _saveSession(data);
     return data['role'] as String;
   }
 
   // ---- Team / staff login (User ID + Password) ----
-  /// Logs a team member in with username + password; stores the token, returns the role.
+  /// Logs a team member in with username + password; stores the session, returns the role.
   Future<String> loginPassword(String username, String password) async {
     final r = await http.post(Uri.parse('$baseUrl/auth/login-password'),
         headers: _headers, body: jsonEncode({'username': username, 'password': password}));
     final data = _json(r);
-    await _saveToken(data['token'] as String);
+    await _saveSession(data);
     return data['role'] as String;
   }
+
+  /// Persist token + role + society (tenant scope) from a login response.
+  Future<void> _saveSession(Map<String, dynamic> data) async {
+    await _saveToken(data['token'] as String);
+    final sp = await SharedPreferences.getInstance();
+    if (data['role'] != null) await sp.setString('role', data['role'].toString());
+    if (data['societyId'] != null) {
+      await sp.setString('societyId', data['societyId'].toString());
+    } else {
+      await sp.remove('societyId'); // office/global admin
+    }
+  }
+
+  Future<String?> currentRole() async =>
+      (await SharedPreferences.getInstance()).getString('role');
+  Future<String?> currentSocietyId() async =>
+      (await SharedPreferences.getInstance()).getString('societyId');
+  /// Office admin picks which society to operate on (stored as the active tenant).
+  Future<void> setActiveSociety(String societyId) async =>
+      (await SharedPreferences.getInstance()).setString('societyId', societyId);
 
   /// Requests a password-reset email. Returns the server's generic message.
   Future<String> forgotPassword(String identifier) async {
@@ -104,6 +124,47 @@ class ApiClient {
     await _loadToken();
     final r = await http.get(Uri.parse('$baseUrl/societies'), headers: _headers);
     return _jsonList(r);
+  }
+
+  Future<Map<String, dynamic>> createSociety(String name) async {
+    await _loadToken();
+    final r = await http.post(Uri.parse('$baseUrl/societies'),
+        headers: _headers, body: jsonEncode({'name': name}));
+    return _json(r);
+  }
+
+  // ---- Team-user management (office admin) ----
+  Future<List<dynamic>> listTeamUsers({String? societyId}) async {
+    await _loadToken();
+    final q = societyId != null ? '?societyId=$societyId' : '';
+    final r = await http.get(Uri.parse('$baseUrl/auth/team$q'), headers: _headers);
+    return _jsonList(r);
+  }
+
+  Future<Map<String, dynamic>> createTeamUser(Map<String, dynamic> body) async {
+    await _loadToken();
+    final r = await http.post(Uri.parse('$baseUrl/auth/team/create'),
+        headers: _headers, body: jsonEncode(body));
+    return _json(r);
+  }
+
+  Future<void> setTeamUserStatus(String id, String status) async {
+    await _loadToken();
+    final r = await http.patch(Uri.parse('$baseUrl/auth/team/$id/status'),
+        headers: _headers, body: jsonEncode({'status': status}));
+    _json(r);
+  }
+
+  Future<Map<String, dynamic>> resendInvite(String id) async {
+    await _loadToken();
+    final r = await http.post(Uri.parse('$baseUrl/auth/team/$id/resend'), headers: _headers);
+    return _json(r);
+  }
+
+  Future<void> deleteTeamUser(String id) async {
+    await _loadToken();
+    final r = await http.delete(Uri.parse('$baseUrl/auth/team/$id'), headers: _headers);
+    if (r.statusCode >= 400) throw ApiException('Delete failed (${r.statusCode})');
   }
 
   Future<List<dynamic>> rosterMembers(String societyId) async {

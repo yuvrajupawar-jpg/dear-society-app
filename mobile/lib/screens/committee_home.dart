@@ -7,6 +7,7 @@ import 'registers_screen.dart';
 import 'reports_screen.dart';
 import 'manage_banners_screen.dart';
 import 'checklist_builder_screen.dart';
+import 'team_users_screen.dart';
 
 /// Committee shell — 4 tabs. Loads the society, shows the live dashboard and
 /// the member-vs-non-member list, and lets you import a roster.
@@ -21,8 +22,13 @@ class _CommitteeHomeState extends State<CommitteeHome> {
   int _tab = 0;
   String? _societyId;
   String _societyName = 'Society';
+  String? _role;
+  List<dynamic> _societies = [];
   bool _loading = true;
   int _refreshKey = 0;
+
+  bool get _isAdmin => _role == 'ADMIN';                       // manage users + create societies
+  bool get _isGlobal => _role == 'ADMIN' || _role == 'STAFF';  // office: switch across societies
 
   @override
   void initState() {
@@ -33,13 +39,64 @@ class _CommitteeHomeState extends State<CommitteeHome> {
   Future<void> _loadSociety() async {
     setState(() => _loading = true);
     try {
-      final list = await _api.listSocieties();
-      if (list.isNotEmpty) {
-        _societyId = list.first['id'];
-        _societyName = list.first['name'] ?? 'Society';
+      _role = await _api.currentRole();
+      final active = await _api.currentSocietyId();
+      _societies = await _api.listSocieties();
+      if (_societies.isNotEmpty) {
+        final chosen = (active == null)
+            ? _societies.first
+            : _societies.firstWhere((s) => s['id'].toString() == active, orElse: () => _societies.first);
+        _societyId = chosen['id'].toString();
+        _societyName = chosen['name']?.toString() ?? 'Society';
       }
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// Office admin: switch between societies or create a new one.
+  Future<void> _switchSociety() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (_) => SafeArea(child: ListView(shrinkWrap: true, children: [
+        const ListTile(title: Text('Switch society', style: TextStyle(fontWeight: FontWeight.w800))),
+        ..._societies.map((s) => ListTile(
+          leading: Icon(s['id'].toString() == _societyId ? Icons.check : Icons.apartment_outlined,
+              color: s['id'].toString() == _societyId ? Brand.green : Brand.muted),
+          title: Text('${s['name']}'),
+          onTap: () => Navigator.pop(context, s['id'].toString()),
+        )),
+        if (_isAdmin) const Divider(height: 1),
+        if (_isAdmin) ListTile(leading: const Icon(Icons.add, color: Brand.amberDark),
+            title: const Text('Create new society'), onTap: () => Navigator.pop(context, '__new__')),
+      ])),
+    );
+    if (picked == null) return;
+    if (picked == '__new__') { await _createSociety(); return; }
+    await _api.setActiveSociety(picked);
+    await _loadSociety();
+    setState(() => _refreshKey++);
+  }
+
+  Future<void> _createSociety() async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('New society'),
+      content: TextField(controller: ctrl, autofocus: true,
+          decoration: const InputDecoration(labelText: 'Society name')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Create')),
+      ],
+    ));
+    if (ok != true || ctrl.text.trim().isEmpty) return;
+    try {
+      final s = await _api.createSociety(ctrl.text.trim());
+      await _api.setActiveSociety(s['id'].toString());
+      await _loadSociety();
+      setState(() => _refreshKey++);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 
   Future<void> _openImport() async {
@@ -54,12 +111,19 @@ class _CommitteeHomeState extends State<CommitteeHome> {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (_societyId == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Committee')),
-        body: const Center(
+        appBar: AppBar(title: const Text('Dear Society')),
+        body: Center(
           child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('No society found. Create one via POST /api/societies, then reopen.',
-                textAlign: TextAlign.center, style: TextStyle(color: Brand.muted)),
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('No society yet.', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              const SizedBox(height: 6),
+              Text(_isAdmin ? 'Create your first society to get started.' : 'Ask your office to set up your society.',
+                  textAlign: TextAlign.center, style: const TextStyle(color: Brand.muted)),
+              const SizedBox(height: 16),
+              if (_isAdmin) ElevatedButton.icon(
+                  onPressed: _createSociety, icon: const Icon(Icons.add), label: const Text('Create society')),
+            ]),
           ),
         ),
       );
@@ -73,13 +137,17 @@ class _CommitteeHomeState extends State<CommitteeHome> {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: Text(_societyName, overflow: TextOverflow.ellipsis),
+        title: GestureDetector(
+          onTap: _isGlobal ? _switchSociety : null,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Text(_societyName, overflow: TextOverflow.ellipsis)),
+            if (_isGlobal) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.unfold_more, size: 18)),
+          ]),
+        ),
         actions: [
-          IconButton(
-            tooltip: 'Import roster',
-            icon: const Icon(Icons.upload_file),
-            onPressed: _openImport,
-          ),
+          if (_isGlobal)
+            IconButton(tooltip: 'Switch society', icon: const Icon(Icons.swap_horiz), onPressed: _switchSociety),
+          IconButton(tooltip: 'Import roster', icon: const Icon(Icons.upload_file), onPressed: _openImport),
         ],
       ),
       body: pages[_tab],
@@ -151,6 +219,17 @@ class _CommitteeHomeState extends State<CommitteeHome> {
                     MaterialPageRoute(builder: (_) => const ChecklistBuilderScreen())),
               ),
             ),
+            if (_isAdmin)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.group_outlined, color: Brand.amberDark),
+                  title: const Text('Team & Users'),
+                  subtitle: const Text('Add/remove committee, managers & office staff'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => const TeamUsersScreen())),
+                ),
+              ),
           ]);
         },
       );

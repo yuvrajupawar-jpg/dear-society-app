@@ -10,7 +10,7 @@ class ReferDto { @IsOptional() @IsString() note?: string; }
 
 @Controller('cases')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('COMMITTEE', 'ADMIN', 'LEGAL')
+@Roles('COMMITTEE', 'ADMIN', 'STAFF')
 export class CasesController {
   constructor(private cases: CasesService) {}
 

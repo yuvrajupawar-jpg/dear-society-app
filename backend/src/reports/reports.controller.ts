@@ -6,7 +6,7 @@ import { ReportsService, ReportFilters } from './reports.service';
 
 @Controller('reports')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('COMMITTEE', 'ADMIN', 'LEGAL')
+@Roles('COMMITTEE', 'ADMIN', 'STAFF')
 export class ReportsController {
   constructor(private reports: ReportsService) {}
 

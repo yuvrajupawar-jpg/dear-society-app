@@ -3,8 +3,9 @@ import { JwtService } from '@nestjs/jwt';
 
 export interface JwtUser {
   sub: string;      // AppUser id
-  role: string;     // OWNER | COMMITTEE | LEGAL | ADMIN
+  role: string;     // OWNER | COMMITTEE | STAFF | ADMIN
   personId?: string;
+  societyId?: string | null; // tenant scope; null = office/global (ADMIN)
 }
 
 @Injectable()

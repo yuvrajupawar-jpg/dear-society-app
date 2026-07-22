@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { SilentAuthService } from './silent-auth.service';
@@ -7,7 +7,7 @@ import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import {
   RequestOtpDto, VerifyOtpDto,
-  LoginPasswordDto, ForgotPasswordDto, ResetPasswordDto, CreateTeamUserDto,
+  LoginPasswordDto, ForgotPasswordDto, ResetPasswordDto, CreateTeamUserDto, TeamStatusDto,
 } from './dto';
 
 @Controller('auth')
@@ -36,12 +36,40 @@ export class AuthController {
     return this.auth.resetPassword(dto);
   }
 
-  // Admin creates team accounts.
+  // ---- Team-user management (office ADMIN only) ----
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @Post('team/create')
   createTeamUser(@Body() dto: CreateTeamUserDto) {
     return this.auth.createTeamUser(dto);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Get('team')
+  listTeamUsers(@Query('societyId') societyId?: string) {
+    return this.auth.listTeamUsers(societyId);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Patch('team/:id/status')
+  setTeamUserStatus(@Param('id') id: string, @Body() dto: TeamStatusDto) {
+    return this.auth.setTeamUserStatus(id, dto.status);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Post('team/:id/resend')
+  resendInvite(@Param('id') id: string) {
+    return this.auth.resendInvite(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @Delete('team/:id')
+  deleteTeamUser(@Param('id') id: string) {
+    return this.auth.deleteTeamUser(id);
   }
 
   // ---- silent (OTP-less) verification: FIRST choice ----

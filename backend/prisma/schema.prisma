@@ -12,7 +12,7 @@ datasource db {
 enum Role {
   OWNER
   COMMITTEE
-  LEGAL
+  STAFF
   ADMIN
 }
 
@@ -122,6 +122,7 @@ model Society {
   units        Unit[]
   memberships  Membership[]
   imports      RosterImport[]
+  appUsers     AppUser[]
 }
 
 model Unit {
@@ -239,7 +240,12 @@ model AppUser {
   role         Role       @default(OWNER)
   phone        String     @unique
   email        String?
-  // Team/staff login (COMMITTEE / LEGAL / ADMIN). Members use phone + OTP instead.
+  // Multi-tenant: which society this account belongs to.
+  // NULL = office/global (ADMIN staff who manage all societies).
+  // Set    = scoped to one society (COMMITTEE, and OWNER members).
+  societyId    String?
+  society      Society?   @relation(fields: [societyId], references: [id])
+  // Team/staff login (COMMITTEE / STAFF / ADMIN). Members use phone + OTP.
   username     String?    @unique
   passwordHash String?
   status       UserStatus @default(INVITED)

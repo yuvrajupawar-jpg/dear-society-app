@@ -118,8 +118,8 @@ export class RosterService {
         if (r.mobile && /^[0-9]{10}$/.test(r.mobile)) {
           await this.prisma.appUser.upsert({
             where: { phone: r.mobile },
-            create: { phone: r.mobile, email: r.email, role: 'OWNER', status: 'INVITED', personId: person.id },
-            update: { personId: person.id, email: r.email },
+            create: { phone: r.mobile, email: r.email, role: 'OWNER', status: 'INVITED', personId: person.id, societyId },
+            update: { personId: person.id, email: r.email, societyId },
           });
           logins++;
           await this.notify.sendInvite({ phone: r.mobile, email: r.email }, society.name);

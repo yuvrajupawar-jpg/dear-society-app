@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:sms_autofill/sms_autofill.dart';
 import '../api/api_client.dart';
@@ -18,8 +19,9 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
   final _api = ApiClient();
 
-  // 'member' = flat owners (phone + OTP) · 'team' = committee/legal/admin (ID + password)
-  String _mode = 'member';
+  // 'member' = flat owners (phone + OTP) · 'team' = committee/manager/admin (ID + password)
+  // Web is team-only: members use the mobile app, so on web we default to (and lock) Team.
+  String _mode = kIsWeb ? 'team' : 'member';
 
   // Member (OTP) state
   final _phone = TextEditingController();
@@ -68,7 +70,7 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
   }
 
   void _goHome(String role) {
-    final home = (role == 'COMMITTEE' || role == 'ADMIN' || role == 'LEGAL')
+    final home = (role == 'COMMITTEE' || role == 'ADMIN' || role == 'STAFF')
         ? const CommitteeHome()
         : const OwnerHome();
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => home));
@@ -203,9 +205,8 @@ class _LoginScreenState extends State<LoginScreen> with CodeAutoFill {
                   const Center(child: Text('Dear Society', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
                   const Center(child: Text('Membership & Records', style: TextStyle(color: Brand.muted))),
                   const SizedBox(height: 20),
-                  // Mode toggle
-                  _modeToggle(),
-                  const SizedBox(height: 18),
+                  // Member/Team toggle — hidden on web (web is team-only).
+                  if (!kIsWeb) ...[_modeToggle(), const SizedBox(height: 18)],
                   if (_mode == 'member') ..._memberForm() else ..._teamForm(),
                   if (_error != null) Padding(
                     padding: const EdgeInsets.only(top: 12),
