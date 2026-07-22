@@ -1,0 +1,38 @@
+# One-command backend: Postgres + API (with schema push + seed on boot).
+#   docker compose up --build
+# API → http://localhost:3000/api   ·   seed logins: owner 9876543210 / committee 9999999999
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: dearsociety
+    ports:
+      - "5432:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: "postgresql://postgres:postgres@db:5432/dearsociety?schema=public"
+      JWT_SECRET: "dev-secret-change-me"
+      JWT_EXPIRES_IN: "30d"
+      OTP_TTL_SECONDS: "300"
+      OTP_DEV_ECHO: "true"
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: sh -c "npx prisma db push --accept-data-loss && npx prisma db seed && node dist/main.js"
+
+volumes:
+  dbdata: {}

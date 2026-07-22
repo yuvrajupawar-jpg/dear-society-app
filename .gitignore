@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Builds
+dist/
+mobile/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+build/
+.dart_tool/
+
+# Generated platform folders (run `flutter create .` to regenerate)
+mobile/android/
+mobile/ios/
+mobile/web/
+mobile/linux/
+mobile/macos/
+mobile/windows/
+
+# Prisma
+backend/prisma/migrations/
+
+# Uploaded / generated runtime files
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Env & secrets
+.env
+*.local
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.log

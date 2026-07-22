@@ -1,0 +1,12 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # Keep the build unblocked on style-only lints; real problems still fail.
+    prefer_const_constructors: info
+    deprecated_member_use: info
+
+linter:
+  rules:
+    prefer_const_constructors: true
+    avoid_print: false

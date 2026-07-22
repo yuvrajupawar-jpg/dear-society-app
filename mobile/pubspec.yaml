@@ -1,0 +1,22 @@
+name: dear_society
+description: Dear Society — membership app (Flutter)
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  shared_preferences: ^2.2.2
+  file_picker: ^6.1.1
+  url_launcher: ^6.2.4
+  sms_autofill: ^2.3.0   # phone-number hint (SIM picker) + SMS auto-read (Retriever API)
+
+dev_dependencies:
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true

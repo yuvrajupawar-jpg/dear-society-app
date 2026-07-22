@@ -1,0 +1,221 @@
+// Dear Society — Membership module data model (matches Project Matrix "Database" sheet)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+enum Role          { OWNER COMMITTEE LEGAL ADMIN }
+enum UserStatus    { INVITED ACTIVE DISABLED }
+enum MemberType    { MEMBER ASSOCIATE JOINT PROVISIONAL NOMINAL }
+enum MemberStatus  { DRAFT CURRENT CEASED }
+enum Origin        { PRE POST TRANSFER RELEASE DEATH }
+enum CaseType      { PRE_REGISTRATION TRANSFER RELEASE DEATH_NOMINATION DEATH_HEIRSHIP JOINT NOMINAL ASSOCIATE PROVISIONAL }
+enum CaseState     { NEW VERIFYING APPROVED ADVOCATE_REFERRAL REJECTED }
+enum DocType       { INDEX_II AGREEMENT GIFT_DEED ID PAN PHOTO PAYMENT_RECEIPT RELEASE_DEED TRANSFER_DEED SHARE_CERT_COPY NOC DEATH_CERT SUCCESSION_CERT NOMINATION FAMILY_ARRANGEMENT INDEMNITY RESOLUTION APPLICATION OTHER }
+enum CertStatus    { ISSUED DUPLICATE }
+enum AnswerType    { DATE TEXT DOCUMENT }
+enum ResponseStatus{ PENDING PROVIDED NA }
+enum ImportStatus  { PENDING PROCESSING DONE ERROR }
+
+// ---------- Core ----------
+model Society {
+  id         String   @id @default(cuid())
+  name       String
+  regnNo     String?
+  regnDate   DateTime?
+  shareValue Int      @default(50)   // Rs. per share (Bye-law 8)
+  address    String?
+  createdAt  DateTime @default(now())
+  units        Unit[]
+  memberships  Membership[]
+  imports      RosterImport[]
+}
+
+model Unit {
+  id          String  @id @default(cuid())
+  societyId   String
+  society     Society @relation(fields: [societyId], references: [id])
+  wing        String?
+  flatNo      String
+  area        Float?
+  ownerName   String? // roster snapshot (current owner) — before membership exists
+  ownerMobile String?
+  registrationSignatory String? // original signatory (from legal-team upload) — for identity match
+  declaredReason String? // owner-declared acquisition: ORIGINAL|TRANSFER|GIFT|RELEASE|DEATH|ASSOCIATE
+  memberships Membership[]
+  documents   Document[]
+  @@unique([societyId, wing, flatNo])
+}
+
+model Person {
+  id         String  @id @default(cuid())
+  surname    String?
+  firstName  String?
+  middleName String?
+  name       String   // full display name
+  address    String?
+  occupation String?
+  mobile     String?
+  email      String?
+  dob        DateTime?
+  memberships Membership[]
+  users       AppUser[]
+  nominations Nomination[] @relation("Nominee")
+}
+
+model Membership {
+  id         String       @id @default(cuid())
+  societyId  String
+  unitId     String
+  personId   String
+  society    Society      @relation(fields: [societyId], references: [id])
+  unit       Unit         @relation(fields: [unitId], references: [id])
+  person     Person       @relation(fields: [personId], references: [id])
+  type       MemberType   @default(MEMBER)
+  status     MemberStatus @default(CURRENT)
+  origin     Origin?
+  memberNo   String?
+  admittedOn DateTime?
+  ceasedOn   DateTime?
+  onCertificate Boolean   @default(true) // provisional members = false (Rule 106C-6)
+  shares      Share[]
+  certificate ShareCertificate?
+  nominations Nomination[]
+  cases       Case[]
+  responses   ChecklistResponse[]
+  createdAt   DateTime    @default(now())
+}
+
+model Share {
+  id             String     @id @default(cuid())
+  membershipId   String
+  membership     Membership @relation(fields: [membershipId], references: [id])
+  distinctiveFrom Int
+  distinctiveTo   Int
+  amountPaid      Int
+}
+
+model ShareCertificate {
+  id           String     @id @default(cuid())
+  membershipId String     @unique
+  membership   Membership @relation(fields: [membershipId], references: [id])
+  certNo       String
+  issuedOn     DateTime?
+  status       CertStatus @default(ISSUED)
+  pdfUri       String?
+}
+
+model Nomination {
+  id           String     @id @default(cuid())
+  membershipId String
+  membership   Membership @relation(fields: [membershipId], references: [id])
+  nomineeId    String?
+  nominee      Person?    @relation("Nominee", fields: [nomineeId], references: [id])
+  nomineeName  String
+  relationship String?
+  proportion   Float      @default(100)
+  recordedOn   DateTime?
+  revoked      Boolean    @default(false)
+}
+
+model Document {
+  id         String   @id @default(cuid())
+  unitId     String
+  unit       Unit     @relation(fields: [unitId], references: [id])
+  docType    DocType
+  uri        String
+  ocrJson    Json?
+  uploadedAt DateTime @default(now())
+}
+
+model Case {
+  id           String     @id @default(cuid())
+  membershipId String
+  membership   Membership @relation(fields: [membershipId], references: [id])
+  caseType     CaseType
+  state        CaseState  @default(NEW)
+  assignee     String?
+  note         String?
+  updatedAt    DateTime   @updatedAt
+}
+
+model AppUser {
+  id        String     @id @default(cuid())
+  personId  String?
+  person    Person?    @relation(fields: [personId], references: [id])
+  role      Role       @default(OWNER)
+  phone     String     @unique
+  email     String?
+  status    UserStatus @default(INVITED)
+  lastLogin DateTime?
+  otps      Otp[]
+}
+
+model Otp {
+  id        String   @id @default(cuid())
+  userId    String
+  user      AppUser  @relation(fields: [userId], references: [id])
+  codeHash  String
+  channel   String   // EMAIL | WHATSAPP | SMS
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Banner {
+  id         String  @id @default(cuid())
+  imageUri   String
+  title      String?
+  linkTarget String?
+  sortOrder  Int     @default(0)
+  active     Boolean @default(true)
+}
+
+model ChecklistItem {
+  id        String     @id @default(cuid())
+  label     String
+  answerType AnswerType @default(DOCUMENT)
+  required  Boolean    @default(true)
+  helpText  String?
+  appliesTo String?    @default("ALL")
+  sortOrder Int        @default(0)
+  responses ChecklistResponse[]
+}
+
+model ChecklistResponse {
+  id           String         @id @default(cuid())
+  itemId       String
+  item         ChecklistItem  @relation(fields: [itemId], references: [id])
+  membershipId String
+  membership   Membership     @relation(fields: [membershipId], references: [id])
+  answerText   String?
+  answerDate   DateTime?
+  proofUri     String?
+  status       ResponseStatus @default(PENDING)
+}
+
+model RosterImport {
+  id         String       @id @default(cuid())
+  societyId  String
+  society    Society      @relation(fields: [societyId], references: [id])
+  source     String       // xlsx | csv
+  uploadedBy String?
+  rows       Int          @default(0)
+  status     ImportStatus @default(PENDING)
+  errorLog   Json?
+  uploadedAt DateTime     @default(now())
+}
+
+model AuditLog {
+  id       String   @id @default(cuid())
+  userId   String?
+  action   String
+  entity   String?
+  entityId String?
+  at       DateTime @default(now())
+}
